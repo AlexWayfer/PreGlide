@@ -65,7 +65,9 @@ class FieldStarts internal constructor(private val changed: () -> Unit) {
 
     /** Writes every word, a line each, with [type] first: what [put] takes back from each. */
     internal fun write(out: Appendable, type: String) {
-        for ((spelling, count, lastUsed) in words.values) out.append("$type\t$spelling\t$count\t$lastUsed\n")
+        for ((spelling, count, lastUsed) in words.values) {
+            out.appendLine(listOf(type, spelling, count, lastUsed).joinToString("\t"))
+        }
     }
 }
 

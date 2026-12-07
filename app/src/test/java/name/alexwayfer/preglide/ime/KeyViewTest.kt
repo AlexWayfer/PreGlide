@@ -23,6 +23,18 @@ class KeyViewTest {
     }
 
     @Test
+    fun keysShowLowercaseAfterSpaceInAGlideWithSingleUseShift() {
+        val state = KeyboardState().apply {
+            shift = ShiftState.Once
+            glideWordShift = GlideWordShift().apply { crossedSpace = true }
+        }
+
+        assertEquals("ж", label(KeyAction.Letter('ж'), state))
+        assertEquals(R.drawable.ic_key_shift, icon(KeyAction.Shift, state))
+        assertEquals('Ж', state.typed('ж'))
+    }
+
+    @Test
     fun shiftLeavesSymbolsAlone() {
         val state = KeyboardState().apply {
             shift = ShiftState.Locked

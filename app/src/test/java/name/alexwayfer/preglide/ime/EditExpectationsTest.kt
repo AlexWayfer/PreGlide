@@ -68,4 +68,17 @@ class EditExpectationsTest {
 
         assertFalse(expectations.reported(6))
     }
+
+    @Test
+    fun expectedSelectionsReportCleanlyWithoutStandingForAPointCursor() {
+        expectations.expectSelection(10, 7)
+        assertNull(expectations.cursor)
+        expectations.expectSelection(7, 7)
+        assertEquals(7, expectations.cursor)
+
+        assertTrue(expectations.reported(7, 10))
+        assertEquals(7, expectations.cursor)
+        assertTrue(expectations.reported(7, 7))
+        assertNull(expectations.cursor)
+    }
 }

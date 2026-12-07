@@ -42,7 +42,7 @@ fun suggestions(
     touches: Touches? = null,
 ): List<String> {
     val textBefore = input.text
-    hyphenSplit(textBefore)?.let { return hyphenSuggestions(input, it, model, count, next) }
+    hyphenSuggestions(input, model, count, next, touches)?.let { return it }
     val typed = input.typed
     // Next words follow a space, or a mark a word goes a space after: one chosen there brings its space along.
     val predicting = typed.isNotEmpty() || textBefore.lastOrNull() == ' ' || endsWithMarkBeforeSpace(textBefore)

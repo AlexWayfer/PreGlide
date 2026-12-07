@@ -23,7 +23,6 @@ import name.alexwayfer.preglide.R
 fun SyncMenuEntry(onOpen: (SettingsPage) -> Unit) {
     ListItem(
         leadingContent = { Icon(painterResource(R.drawable.ic_sync), contentDescription = null) },
-        headlineContent = { Text(stringResource(R.string.settings_sync)) },
         supportingContent = { Text(stringResource(R.string.premium_locked)) },
         // The line under the title already says it; TalkBack reads it once.
         trailingContent = {
@@ -33,5 +32,5 @@ fun SyncMenuEntry(onOpen: (SettingsPage) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button) { onOpen(SettingsPage.Premium) },
-    )
+    ) { Text(stringResource(R.string.settings_sync)) }
 }

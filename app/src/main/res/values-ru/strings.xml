@@ -97,6 +97,9 @@
     <string name="settings_gestures">Жесты</string>
     <string name="settings_help">Справка</string>
     <string name="settings_help_hint">Жесты и лицензии</string>
+    <string name="settings_diagnostics">Диагностика</string>
+    <string name="settings_diagnostics_hint">Отчёты о проблемах</string>
+    <string name="settings_diagnostics_glide_hint">Отчёты о проблемах и журнал глайдов</string>
     <string name="gesture_help_show">Действия с учётом текущих настроек</string>
     <string name="gesture_options">Символы по удержанию</string>
     <string name="gesture_options_hint">Удерживайте клавишу с маленьким символом в углу. Ведите палец влево или вправо до нужного варианта и отпустите</string>
@@ -126,10 +129,14 @@
     <string name="input_hint_all_off">Всё выключено</string>
     <string name="settings_glide_typing">Свайп-набор</string>
     <string name="settings_glide_typing_hint">Проведите пальцем по буквам слова, не отрывая его. В полоске — другие слова для того же свайпа</string>
+    <string name="settings_glide_through_space">Свайп через пробел и знаки</string>
+    <string name="settings_glide_through_space_hint">Между словами проводите пальцем через пробел, запятую или точку. Чтобы закончить фразу знаком, отпустите палец на нём.</string>
+    <string name="settings_glide_dim_previous_words">Приглушать предыдущие слова при свайпе</string>
+    <string name="settings_glide_dim_previous_words_hint">Предыдущие слова в строке подсказок будут серыми. При выключенной настройке текущее слово выделяется полужирным.</string>
     <string name="settings_glide_erases_word">Backspace стирает слово из свайпа</string>
     <string name="settings_glide_erases_word_hint">Сразу после свайпа Backspace стирает слово целиком, а не последнюю букву</string>
     <string name="settings_glide_brings_back_words">Backspace возвращает варианты свайпа</string>
-    <string name="settings_glide_brings_back_words_hint">Если стереть пробел или знак сразу после слова из свайпа, в полоске снова будут слова этого свайпа, а не похожие на набранное</string>
+    <string name="settings_glide_brings_back_words_hint">Если стереть набранное после слова из свайпа, в полоске снова будут слова этого свайпа, а не похожие на набранное</string>
     <string name="settings_glide_strip">Полоска после свайпа</string>
     <string name="settings_glide_strip_glide_words">Варианты свайпа</string>
     <string name="settings_glide_strip_glide_words_hint">Другие слова для того же свайпа. Нажатие ставит слово вместо набранного</string>

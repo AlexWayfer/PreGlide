@@ -168,8 +168,8 @@ val fontCredits = listOf(
     googleFont("Open Sans", "Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)"),
     googleFont(
         "PT Sans",
-        "Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public), " +
-            "with Reserved Font Names \"PT Sans\" and \"ParaType\".",
+        """Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public), """ +
+            """with Reserved Font Names "PT Sans" and "ParaType".""",
     ),
     googleFont("Rubik", "Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)"),
 )

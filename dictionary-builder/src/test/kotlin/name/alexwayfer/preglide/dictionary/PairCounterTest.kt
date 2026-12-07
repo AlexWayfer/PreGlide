@@ -73,7 +73,10 @@ class PairCounterTest {
         val text = folder.root.toPath().resolve("subtitles.txt.gz")
         GZIPOutputStream(Files.newOutputStream(text)).bufferedWriter().use {
             // A line with a tab does not fit the one column and is skipped.
-            it.write("Как дела?\n\"Ну\" как дела у тебя\nКак дела\n- Как\nдела\n\tКак дела\n")
+            it.write(
+                listOf("Как дела?", """"Ну" как дела у тебя""", "Как дела", "- Как", "дела", "\tКак дела")
+                    .joinToString("\n", postfix = "\n"),
+            )
         }
         val pairs = folder.root.toPath().resolve("subtitles.pairs.parquet")
 
@@ -90,7 +93,10 @@ class PairCounterTest {
     fun `subtitle lines count pairs in steps to the same pairs`() {
         val text = folder.root.toPath().resolve("stepped.txt.gz")
         GZIPOutputStream(Files.newOutputStream(text)).bufferedWriter().use {
-            it.write("как дела\nКак дела у тебя\nну как дела\nпривет\nкак дела\n")
+            it.write(
+                listOf("как дела", "Как дела у тебя", "ну как дела", "привет", "как дела")
+                    .joinToString("\n", postfix = "\n"),
+            )
         }
         val whole = folder.root.toPath().resolve("whole.pairs.parquet")
         val stepped = folder.root.toPath().resolve("stepped.pairs.parquet")

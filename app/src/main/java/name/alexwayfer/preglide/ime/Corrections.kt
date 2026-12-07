@@ -11,6 +11,7 @@ import name.alexwayfer.preglide.engine.suggest.currentWord
 class Corrections(
     private val field: SuggestionField,
     private val ownSpace: OwnSpace,
+    private val trace: (typed: String, word: String, ending: Char) -> Unit = { _, _, _ -> },
     private val choose: (String) -> SuggestionEdit,
 ) {
     /** The word as typed and what autocorrect typed in its place, while nothing else was typed after it. */
@@ -26,7 +27,16 @@ class Corrections(
      */
     fun correct(word: String, ending: Char): SuggestionEdit {
         val typed = currentWord(textBeforeCursor())
-        if (ending == ' ') return choose(word).also { last = typed to it.text }
+        val edit = if (ending == ' ') {
+            choose(word).also { last = typed to it.text }
+        } else {
+            correctBeforeMark(typed, word, ending)
+        }
+        trace(typed, word, ending)
+        return edit
+    }
+
+    private fun correctBeforeMark(typed: String, word: String, ending: Char): SuggestionEdit {
         val edit = SuggestionEdit(typed.length, word)
         field.replace(edit.deleteBefore, edit.text)
         ownSpace.forget()

@@ -91,10 +91,50 @@ class DigitRowTest {
         val withDigits = Rect(0f, 0f, 1100f, 500f)
         val path = listOf(Offset(50f, 150f), Offset(550f, 150f))
 
-        val plain = lettersGlide(path, letters, look(0f), Language.Russian)
-        val underDigits = lettersGlide(path, withDigits, look(1f), Language.Russian)
+        val plain = lettersGlides(
+            path, letters, look(0f), Language.Russian, GlideStrokeOptions(throughSpace = false),
+        ).single()
+        val underDigits = lettersGlides(
+            path, withDigits, look(1f), Language.Russian, GlideStrokeOptions(throughSpace = true),
+        ).single()
 
         assertEquals(plain.rowHeight, underDigits.rowHeight, 1e-4f)
         assertEquals(plain.length, underDigits.length, 1e-4f)
+    }
+
+    @Test
+    fun aGlideThroughTheSpaceUnderTheDigitRowSplitsOnlyWithTheSettingOn() {
+        val keys = Rect(0f, 0f, 1100f, 500f)
+        val shown = look(1f)
+        val path = listOf(Offset(50f, 150f), Offset(550f, 450f), Offset(550f, 150f), Offset(650f, 150f))
+
+        val single = lettersGlides(path, keys, shown, Language.Russian, GlideStrokeOptions(throughSpace = false))
+        val phrase = lettersGlides(path, keys, shown, Language.Russian, GlideStrokeOptions(throughSpace = true))
+        assertEquals(1, single.size)
+        assertEquals(2, phrase.size)
+    }
+
+    @Test
+    fun glideFeedbackTicksOncePerDeepSpaceVisitAfterALetter() {
+        val keys = Rect(0f, 0f, 1100f, 500f)
+        val state = KeyboardState().apply { shift = ShiftState.Once }
+        var ticks = 0
+        val move = glideSeparatorFeedback(keys, look(1f), state) { ticks++ }
+        val letter = Offset(550f, 150f)
+        val space = Offset(550f, 450f)
+
+        listOf(space, letter, Offset(550f, 420f)).forEach(move)
+        assertEquals(0, ticks)
+        assertEquals(ShiftState.Once, state.shownShift)
+
+        listOf(space, space, Offset(650f, 450f)).forEach(move)
+        assertEquals(1, ticks)
+        assertEquals(ShiftState.Off, state.shownShift)
+        assertEquals(ShiftState.Once, state.shift)
+
+        listOf(letter, space).forEach(move)
+        assertEquals(2, ticks)
+        state.shift = ShiftState.Locked
+        assertEquals(ShiftState.Locked, state.shownShift)
     }
 }

@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,10 +18,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -39,15 +44,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -55,8 +66,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import name.alexwayfer.preglide.R
+import name.alexwayfer.preglide.settings.GlideSettings.Companion.DIM_PREVIOUS_WORDS_DEFAULT
 
 private val WordSize = 16.sp
+private val BestWordWeight = FontWeight.Medium
 
 /** A long word shrinks to fit its slot, down to this size, rather than lose its end. */
 private val SmallestWordSize = 10.sp
@@ -111,6 +124,7 @@ fun SuggestionStrip(
     emoji: EmojiActions,
     erase: StripErase,
     onSettings: () -> Unit,
+    dimPreviousGlideWords: Boolean,
 ) {
     AnimatedContent(
         targetState = stripContent(state),
@@ -128,6 +142,7 @@ fun SuggestionStrip(
                 onEmoji = emoji::chose,
                 onAskToRemove = { state.removing = it },
             )
+            is StripContent.GlidePhrase -> GlidePhraseRow(content.text, dimPrevious = dimPreviousGlideWords)
             StripContent.Loading -> LoadingRow()
             is StripContent.Removing -> RemovalRow(
                 content.word,
@@ -149,6 +164,54 @@ fun SuggestionStrip(
             StripContent.EmojiSearch -> EmojiSearchRow(state.emoji, emoji)
         }
     }
+}
+
+/** Centers the live phrase and slides it left to follow its end when it outgrows the strip. */
+@Composable
+internal fun GlidePhraseRow(text: String, dimPrevious: Boolean = DIM_PREVIOUS_WORDS_DEFAULT) {
+    val colors = MaterialTheme.colorScheme
+    val dimmed = colors.onSurfaceVariant
+    val phrase = remember(text, dimPrevious, dimmed) {
+        buildAnnotatedString {
+            val currentWord = text.lastIndexOf(' ') + 1
+            append(text)
+            if (dimPrevious) {
+                if (currentWord > 0) addStyle(SpanStyle(color = dimmed), 0, currentWord)
+            } else {
+                addStyle(SpanStyle(fontWeight = BestWordWeight), currentWord, text.length)
+            }
+        }
+    }
+    val style = MaterialTheme.typography.bodyLarge.copy(
+        color = colors.onSurface,
+        fontWeight = FontWeight.Normal,
+        fontSize = WordSize,
+    )
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp).clipToBounds(),
+        contentAlignment = AbsoluteAlignment.CenterLeft,
+    ) {
+        val width = measurer.measure(phrase, style, softWrap = false, maxLines = 1).size.width
+        val target = glidePhraseLeft(constraints.maxWidth, width)
+        val left by animateIntAsState(
+            targetValue = target,
+            animationSpec = if (target < 0) tween(TURN_MILLIS) else snap(),
+            label = "glide phrase",
+        )
+        Box(
+            Modifier.absoluteOffset { IntOffset(left, 0) }
+                .wrapContentWidth(AbsoluteAlignment.Left, unbounded = true),
+        ) {
+            BasicText(phrase, style = style, softWrap = false, maxLines = 1)
+        }
+    }
+}
+
+/** The left edge in the strip's viewport, with its right edge pinned when there is no room to center. */
+private fun glidePhraseLeft(viewport: Int, textWidth: Int): Int {
+    val room = viewport - textWidth
+    return if (room >= 0) room / 2 else room
 }
 
 /**
@@ -243,7 +306,7 @@ private fun SuggestionSlot(
         color = color,
         // The keyboard's font, which the theme's styles carry; the rest of the body style would change the look.
         fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
-        fontWeight = if (best) FontWeight.Medium else FontWeight.Normal,
+        fontWeight = if (best) BestWordWeight else FontWeight.Normal,
         textAlign = TextAlign.Center,
     )
     val touch = if (word == null) {

@@ -42,20 +42,20 @@ internal class LearnedNext(private val limit: Int = CONTEXT_LIMIT) {
      * Learns that [word] came after [context], the words before it, the nearest last: after its last word, its last
      * two, and so on.
      */
-    fun learn(word: String, context: List<String>, time: Long) {
+    fun learn(word: String, context: List<String>, time: Long, shared: Int = 0) {
         val key = keyOf(word)
-        for (length in lengthsOf(context)) {
+        for (length in lengthsOf(context, shared)) {
             val after = tables[length - 1].getOrPut(contextKey(context, length)) { HashMap() }
             if (key !in after) sizes[length - 1]++
-            after[key] = learnedOnce(after[key], word, time)
+            after[key] = learnedOnce(after[key], word, maxOf(time, after[key]?.lastUsed ?: time))
             if (length > 1 && sizes[length - 1] > limit) prune(length)
         }
     }
 
     /** Takes back a [learn] of [word] after [context]. */
-    fun unlearn(word: String, context: List<String>) {
+    fun unlearn(word: String, context: List<String>, shared: Int = 0) {
         val key = keyOf(word)
-        for (length in lengthsOf(context)) {
+        for (length in lengthsOf(context, shared)) {
             val table = tables[length - 1]
             val contextKey = contextKey(context, length)
             val after = table[contextKey] ?: continue
@@ -176,7 +176,7 @@ internal class LearnedNext(private val limit: Int = CONTEXT_LIMIT) {
 /** Writes every next word, a line each, with [type] first. */
 internal fun LearnedNext.write(out: Appendable, type: String) {
     for ((context, word) in entries) {
-        out.append("$type\t$context\t${word.spelling}\t${word.count}\t${word.lastUsed}\n")
+        out.appendLine(listOf(type, context, word.spelling, word.count, word.lastUsed).joinToString("\t"))
     }
 }
 
@@ -187,7 +187,16 @@ internal fun LearnedNext.write(out: Appendable, type: String) {
 fun PersonalWords.seen(word: String, context: List<String>): List<ContextSeen> = others.seen(word, context)
 
 /** The lengths of context that [context] has, up to [LONGEST_CONTEXT]. */
-private fun lengthsOf(context: List<String>): IntRange = 1..minOf(context.size, LONGEST_CONTEXT)
+private fun lengthsOf(context: List<String>, shared: Int = 0): IntRange =
+    (shared + 1)..minOf(context.size, LONGEST_CONTEXT)
+
+internal fun LearnedNext.move(word: String, before: List<String>, after: List<String>, time: Long) {
+    val shared = before.asReversed().zip(after.asReversed()).takeWhile { (old, new) ->
+        foldedKey(old) == foldedKey(new)
+    }.size
+    unlearn(word, before, shared)
+    learn(word, after, time, shared)
+}
 
 /** The key of the last [length] words of [context]: their [foldedKey]s, a space between. */
 private fun contextKey(context: List<String>, length: Int): String =

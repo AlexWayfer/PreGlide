@@ -47,9 +47,14 @@ class DictionaryBuildTest {
                 if (Files.exists(target)) return@fetch
                 fetched += url
                 when {
-                    url.endsWith(".freq.gz") -> writeGzip(target, " 100 привет\n 50 Пока\n 30 .\n 20 hello\n")
+                    url.endsWith(".freq.gz") -> writeGzip(
+                        target,
+                        listOf(" 100 привет", " 50 Пока", " 30 .", " 20 hello").joinToString("\n", postfix = "\n"),
+                    )
                     url.endsWith("lines.txt.gz") -> writeGzip(target, "привет мир\n".repeat(5) + "мир мир\n".repeat(5))
-                    url.endsWith(".txt.gz") -> writeGzip(target, "Привет мир\nпривет мир\nпривет мир\n")
+                    url.endsWith(".txt.gz") -> writeGzip(
+                        target, listOf("Привет мир", "привет мир", "привет мир").joinToString("\n", postfix = "\n"),
+                    )
                     url.endsWith("safe.txt") -> Files.writeString(target, "ещё\nёлк(а|и)\n")
                     url.endsWith(".aff") -> Files.writeString(target, "SFX A Y 1\nSFX A 0 а [^аеиоуыэюя]\n")
                     url.endsWith(".dic") -> Files.writeString(target, "1\nкот/A\n")
@@ -65,7 +70,7 @@ class DictionaryBuildTest {
         build().run(corpus)
 
         // Of 60 words, мир takes 30, привет 10 and Привет 10, which a sentence start capitalized.
-        assertEquals("мир\t500000000\nпривет\t333333334\n", asset("ru.tsv"))
+        assertEquals(listOf("мир\t500000000", "привет\t333333334").joinToString("\n", postfix = "\n"), asset("ru.tsv"))
         assertEquals(corpus.sources, fetched)
         assertTrue(reports.toString(), reports.any { it.startsWith("ru: 2 words, 83.33% of all word occurrences") })
     }
@@ -76,7 +81,7 @@ class DictionaryBuildTest {
 
         // Of 40 pairs in the sentences, привет мир are 10; the rest repeat a word and suggest nothing.
         // The next word is "мир", on line 0 of the dictionary file.
-        assertEquals("привет\t0\t250000000\n", asset("ru.next.tsv"))
+        assertEquals(listOf("привет", "0", "250000000").joinToString("\t", postfix = "\n"), asset("ru.next.tsv"))
         assertTrue(reports.toString(), reports.any { it.startsWith("ru: next words for 1 words\nпривет → мир") })
         assertTrue(reports.last(), reports.last().startsWith("ru: built in "))
         assertTrue(reports.toString(), reports.any { it.startsWith("data_one.parquet pairs: steps summed in ") })
@@ -87,9 +92,9 @@ class DictionaryBuildTest {
         build().run(corpus.copy(subtitles = subtitles))
 
         // привет: a half of 20 of 60 web words and a half of 100 of 150 subtitle words.
-        assertEquals("мир\t250000000\nпривет\t500000000\n", asset("ru.tsv"))
+        assertEquals(listOf("мир\t250000000", "привет\t500000000").joinToString("\n", postfix = "\n"), asset("ru.tsv"))
         // привет мир: a half of 10 of 40 web pairs and a half of all 3 subtitle pairs.
-        assertEquals("привет\t0\t625000000\n", asset("ru.next.tsv"))
+        assertEquals(listOf("привет", "0", "625000000").joinToString("\t", postfix = "\n"), asset("ru.next.tsv"))
         assertEquals(corpus.sources + subtitles.frequencies + subtitles.text, fetched)
     }
 
@@ -101,7 +106,7 @@ class DictionaryBuildTest {
 
         // мир: a half of 30 of 60 web words and a half of 15 of 20 subtitle words. привет: a half of 10 of 60 as
         // Привет, and a half of 10 of 60 and of 5 of 20 as привет, each spelling rounded on its own.
-        assertEquals("мир\t625000000\nпривет\t291666666\n", asset("ru.tsv"))
+        assertEquals(listOf("мир\t625000000", "привет\t291666666").joinToString("\n", postfix = "\n"), asset("ru.tsv"))
         assertEquals(corpus.sources + lines.text, fetched)
         assertTrue(reports.toString(), reports.any { it.startsWith("en.lines.txt.gz: words counted in") })
     }
@@ -111,7 +116,7 @@ class DictionaryBuildTest {
         build("еще еще ещё мир мир мир").run(corpus.copy(size = 3, yoList = "https://example.com/safe.txt"))
 
         // еще and ещё are one word, with both counts: 2 and 1 of 6 words.
-        assertEquals("ещё\t500000000\nмир\t500000000\n", asset("ru.tsv"))
+        assertEquals(listOf("ещё\t500000000", "мир\t500000000").joinToString("\n", postfix = "\n"), asset("ru.tsv"))
         assertTrue(asset("ru.next.tsv"), asset("ru.next.tsv").startsWith("еще\t1\t"))
         assertTrue(reports.toString(), reports.any { it == "ru: ё put back in 1 words" })
     }
@@ -135,7 +140,7 @@ class DictionaryBuildTest {
         build("мир мир мир привет привет кота кит").run(corpus.copy(size = 1, spelling = spelling))
 
         // кота is a form of кот/A; привет and кит, as frequent, are not in the spelling dictionary.
-        assertEquals("кота\t142857143\nмир\t428571429\n", asset("ru.tsv"))
+        assertEquals(listOf("кота\t142857143", "мир\t428571429").joinToString("\n", postfix = "\n"), asset("ru.tsv"))
         assertEquals(corpus.sources + spelling.affixes + spelling.stems, fetched)
         val letIn = "ru: 1 words below the cut let in by the spelling dictionary"
         assertTrue(reports.toString(), reports.any { it == letIn })
@@ -180,7 +185,7 @@ class DictionaryBuildTest {
         }
 
         assertEquals(
-            "мир\t500000000\nпривет\t500000000\n",
+            listOf("мир\t500000000", "привет\t500000000").joinToString("\n", postfix = "\n"),
             Files.readString(project.resolve(Path.of("app", "src", "main", "assets", "dictionaries", "ru.tsv"))),
         )
         assertTrue(Files.isDirectory(project.resolve(Path.of("dictionary-builder", "cache"))))

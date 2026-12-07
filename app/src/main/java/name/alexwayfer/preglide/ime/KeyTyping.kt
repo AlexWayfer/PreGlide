@@ -34,6 +34,9 @@ interface KeyOutput {
     /** Whether the field wants a capital at the cursor: true or false, or null with no field. */
     fun wantsCapital(): Boolean?
 
+    /** Whether the selected text is one whole word that starts with a capital. */
+    fun selectedWordStartsWithCapital(): Boolean
+
     /**
      * The text before the cursor the delete key would erase the last char of, at least two chars of it where the
      * field has them; null when the key would erase a selection instead, or with no field.
@@ -60,13 +63,16 @@ class KeyTyping(
      * A key's [action], by a [longPress] or not, and for a tap, where it landed on the key: once a glide still read
      * typed its word (see [AfterGlides.whenRead]).
      */
-    fun key(action: KeyAction, longPress: Boolean, tap: KeyTap?) = glideTyping.afterGlides.whenRead {
-        if (!output.connected) return@whenRead
+    fun key(action: KeyAction, longPress: Boolean, tap: KeyTap?) = glideTyping.afterGlides.timedKey(
+        action, suggestions.log,
+    ) {
+        if (!output.connected) return@timedKey
         // Typing on is an answer too: the strip stops asking whether to remove a word.
         keyboard.removing = null
         keyboard.showing.typed()
         // Read before the key puts the glide past swapping.
         val owesSpace = suggestions.glides.owesSpace()
+        val startsWordAfterGlide = suggestions.glides.last()?.broughtBack == false
         val afterGlide = glideTyping.beforeKey(action)
         autocorrect.beforeKey(action, afterGlide)
         suggestions.choiceSpace.beforeKey(action)
@@ -74,9 +80,9 @@ class KeyTyping(
         // The strip after a letter is not logged; a space or a backspace says otherwise below.
         suggestions.log.awaitStrip(null)
         when (action) {
-            is KeyAction.Letter -> letter(action, tap, afterGlide || owesSpace)
+            is KeyAction.Letter -> letter(action, tap, startsWordAfterGlide || owesSpace)
             KeyAction.Shift -> {
-                keyboard.shift = keyboard.shift.next()
+                keyboard.pressShift()
                 // Shift sets the case of a next word suggested before a letter is typed.
                 suggestions.update()
             }
@@ -91,8 +97,8 @@ class KeyTyping(
 
     /**
      * A char's key, or a char chosen from a long press popup, which arrives as its own [letter]; [afterGlide] when it
-     * comes right after a glided word, or where one was erased with its space (see [Glides.owesSpace]), which a
-     * letter goes a space after (see [startsWordAfterGlide]).
+     * comes right after a glided word not brought back by deleting, or where one was erased with its space (see
+     * [Glides.owesSpace]), which a letter goes a space after (see [startsWordAfterGlide]).
      */
     private fun letter(letter: KeyAction.Letter, tap: KeyTap?, afterGlide: Boolean) {
         val char = keyboard.typed(letter.char)
@@ -110,9 +116,9 @@ class KeyTyping(
         val letters = KeyboardLayout.of(keyboard.language).takeIf { keyboard.page == Page.Letters }
         suggestions.taps.typed(char, letter.char, letters, tap)
         learning.beforeTyping(char)
-        learning.expectEdit(suggestions.ownSpace.type(char))
+        learning.expectEdit(suggestions.ownSpace.type(char), manualCapital = keyboard.manualShift)
         keyboard.afterTyping(char)
-        if (keyboard.shift == ShiftState.Once) keyboard.shift = ShiftState.Off
+        if (keyboard.shift == ShiftState.Once) keyboard.setShift(ShiftState.Off, "letterTyped")
         autoCapitalize()
     }
 
@@ -123,7 +129,7 @@ class KeyTyping(
             suggestions.ownSpace.forget()
             learning.expectEdit(period)
             keyboard.afterTyping(' ')
-            autoCapitalize()
+            autoCapitalize(source = "doubleSpacePeriod")
         } else if (autocorrect.beforeTyping(' ')) {
             // The correction brought its own space.
             keyboard.afterTyping(' ')
@@ -146,15 +152,17 @@ class KeyTyping(
         suggestions.ownSpace.forget()
         val editorAction = enterAction(output.imeOptions)
         if (editorAction != null) {
+            suggestions.glides.forget()
+            learning.glideReplacements?.finish()
             output.editorAction(editorAction)
-            autoCapitalize()
+            autoCapitalize(source = "editorAction")
         } else {
             output.newLine()
             learning.expectEdit(SuggestionEdit(0, "\n"))
             keyboard.afterTyping('\n')
             // The field would tell the capital of the line before: the line break is not in yet.
             val capital = wantsCapitalOnNewLine(output.inputType) ?: output.wantsCapital()
-            keyboard.shift = shiftFor(capital, keyboard.shift)
+            keyboard.setShift(shiftFor(capital, keyboard.shift), "newLine")
         }
     }
 
@@ -166,7 +174,7 @@ class KeyTyping(
         val ownSpaceEdit = if (periodEdit == null) suggestions.ownSpace.backspace() else null
         // The shift a glided word the backspace erased was typed with.
         var erasedWith: ShiftState? = null
-        // Whether the char erased was the capital a word began with.
+        // Whether the user used Shift for the capital a word began with.
         var erasedCapital = false
         val branch = when {
             periodEdit != null -> {
@@ -182,17 +190,17 @@ class KeyTyping(
             // Right after a glide, the backspace may erase its word whole.
             glideTyping.erase().also { erasedWith = it } != null -> BackspaceBranch.GlideErased
             else -> {
-                learning.beforeBackspace()
+                val manual = learning.beforeBackspace()
                 suggestions.taps.deleted()
-                erasedCapital = output.textBeforeDelete()?.let { erasesWordCapital(it, it.length - 1) } == true
+                erasedCapital = manual &&
+                    output.textBeforeDelete()?.let { erasesWordCapital(it, it.length - 1) } == true
                 output.delete()
                 BackspaceBranch.Deleted
             }
         }
         suggestions.log.backspace(branch)
-        autoCapitalize()
-        erasedWith?.let { keyboard.shift = shiftAfterGlideErased(it, keyboard.shift) }
-        if (erasedCapital) keyboard.shift = shiftAfterCapitalErased(keyboard.shift)
+        autoCapitalize(source = "backspace")
+        if (erasedWith == ShiftState.Once || erasedCapital) keyboard.restoreManualShift()
     }
 
     /** The user tapped [word] in the strip: once a glide still read typed its word (see [AfterGlides.whenRead]). */
@@ -205,12 +213,12 @@ class KeyTyping(
             glideTyping.beforeNextWord()
             // Learned first: it reads the word the suggestion replaces.
             learning.chose(word, kept = keyboard.keepsTyped(word))
-            learning.expectEdit(suggestions.choose(word))
+            learning.expectEdit(suggestions.choose(word), manualCapital = keyboard.manualShift)
         }
         // Either way the text goes on: the words after it slide in, as after a glide.
         suggestions.choiceSpace.chosen()
         suggestions.pickTurn.picked()
-        autoCapitalize()
+        autoCapitalize(source = "suggestionPicked")
     }
 
     /** The user asked the strip never to suggest [word] again. */
@@ -239,18 +247,23 @@ class KeyTyping(
     }
 
     /**
-     * After a swipe from backspace erased words: the taps and the keyboard's own space were of the words erased. Shift
-     * comes on where the first of them began with a [capital] (see [erasesWordCapital]).
+     * After a swipe erased words from [start] to the previous cursor: restore Shift at a manual capital.
      */
-    fun afterErasingWords(capital: Boolean) {
+    fun afterErasingWords(before: FieldSelection, start: Int) {
+        learning.expectations.expectSelection(start, start)
+        learning.recentGlide.erasedWords(before, start)
+        suggestions.glides.backspacing(glideTyping.bringsBackWords, erasedFrom = start)
         suggestions.taps.clear()
         suggestions.ownSpace.forget()
-        autoCapitalize()
-        if (capital) keyboard.shift = shiftAfterCapitalErased(keyboard.shift)
+        autoCapitalize(source = "wordsErased")
+        val manual = learning.manualCapitals.erased(start, before.end)
+        val from = start - (before.start - before.before.length)
+        if (manual && erasesWordCapital(before.before, from)) keyboard.restoreManualShift()
     }
 
-    /** Turns shift on for the next letter where the field wants a capital, as at the start of a sentence. */
-    fun autoCapitalize() {
-        keyboard.shift = shiftFor(output.wantsCapital(), keyboard.shift)
+    /** Turns shift on for a sentence start or when [replacingSelection] covers a whole capitalized word. */
+    fun autoCapitalize(replacingSelection: Boolean = false, source: String = "typing") {
+        val capital = if (replacingSelection && output.selectedWordStartsWithCapital()) true else output.wantsCapital()
+        keyboard.setShift(shiftFor(capital, keyboard.shift), source)
     }
 }

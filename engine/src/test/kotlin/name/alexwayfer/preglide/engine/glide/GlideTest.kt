@@ -141,14 +141,14 @@ class GlideTest {
 
     @Test
     fun `a glide is not sure of its word while another it offers fits its shape far better`() {
-        // As the user glided созреешь twice and got сможешь, by its context and uses alone.
-        val best = GlidedWord("сможешь", frequency = 81_140, context = 14_300_045.0, uses = 3, cost = 18.60f)
-        val shaped = GlidedWord("созреешь", frequency = 71, context = 10.0, uses = 0, cost = 8.76f)
-        val other = GlidedWord("можешь", frequency = 391_933, context = 126_968.0, uses = 9, cost = 20.53f)
+        // As the user glided зашли and got знаешь, or создавал and got создал, by context and uses alone.
+        val best = GlidedWord("знаешь", frequency = 700_354, context = 1_733_645.0, uses = 18, cost = 8.87f)
+        val shaped = GlidedWord("зашли", frequency = 12_333, context = 1_000.0, uses = 0, cost = 8.02f)
+        val other = GlidedWord("щели", frequency = 5_000, context = 500.0, uses = 0, cost = 9.50f)
 
-        assertFalse(glideIsSure(listOf(best, other, shaped)))
-        // Within two nats of the shape, the scores alone decide.
-        assertTrue(glideIsSure(listOf(best, other, shaped.copy(cost = 16.61f))))
+        assertFalse(glideIsSure(listOf(best, shaped, other)))
+        // Within eight tenths of a nat of the shape, the scores alone decide.
+        assertTrue(glideIsSure(listOf(best, shaped.copy(cost = 8.08f), other)))
     }
 
     @Test

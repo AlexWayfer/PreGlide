@@ -36,9 +36,9 @@ class PersonalStoreTest {
 
     @Test
     fun aSaveReplacesTheFileAndLeavesNoPartialOne() {
-        store.write(personalName(Language.Russian), "w\tстарое\t1\t1\n")
+        store.write(personalName(Language.Russian), listOf("w", "старое", 1, 1).joinToString("\t", postfix = "\n"))
 
-        store.write(personalName(Language.Russian), "w\tновое\t1\t2\n")
+        store.write(personalName(Language.Russian), listOf("w", "новое", 1, 2).joinToString("\t", postfix = "\n"))
 
         assertEquals(listOf("новое"), store.read(personalName(Language.Russian)).all().map { it.spelling })
         assertFalse(File(folder.root, "personal/ru.tsv.part").exists())

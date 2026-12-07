@@ -94,20 +94,11 @@ fun swapNeedsSpace(textAfter: CharSequence): Boolean = textAfter.firstOrNull()?.
 fun startsWordAfterGlide(char: Char): Boolean = char.isLetter()
 
 /**
- * Whether a glided word that [action] came right after comes back on a backspace that erases what it typed, as a
- * space or a mark ends the word as it is and the word meant may be among the glide's others; a letter starts the
- * next word, and Enter may send the text.
+ * Whether [action] types text after a glided word that deleting can undo to bring the glide's candidates back, while
+ * non-editing keys such as Shift or a page switch keep the current glide as it is.
  */
 fun glideComesBackAfter(action: KeyAction): Boolean =
-    action == KeyAction.Space || action is KeyAction.Letter && !action.char.isLetter()
-
-/**
- * The shift once the user erased a glided word typed with [typedWith], [wanted] being what the field wants at the
- * cursor now: a word typed with shift for one letter gets it back, so the glide made again types it as it did, as
- * after "Cursor" erased to glide it anew; otherwise the field's wish stands.
- */
-fun shiftAfterGlideErased(typedWith: ShiftState, wanted: ShiftState): ShiftState =
-    if (typedWith == ShiftState.Once) ShiftState.Once else wanted
+    action is KeyAction.Letter || action == KeyAction.Space || action == KeyAction.Enter
 
 /**
  * The words [next] of a glide still going, the likeliest first, in the order the strip shows them in after [shown],

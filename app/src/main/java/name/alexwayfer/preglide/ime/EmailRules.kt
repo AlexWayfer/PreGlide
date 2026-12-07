@@ -13,7 +13,7 @@ private val emailVariations = setOf(
     InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
 )
 
-private val emailAddress = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+private val emailAddress = Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""")
 
 /** Whether a field of [inputType] is for an email address, which the keyboard learns and suggests whole. */
 fun isEmailField(inputType: Int): Boolean =

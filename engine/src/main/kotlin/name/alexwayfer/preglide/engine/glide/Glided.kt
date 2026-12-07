@@ -4,6 +4,7 @@ import name.alexwayfer.preglide.engine.layout.KeyboardLayout
 import name.alexwayfer.preglide.engine.predict.NextTokens
 import name.alexwayfer.preglide.engine.suggest.ContextParts
 import name.alexwayfer.preglide.engine.suggest.LanguageModel
+import name.alexwayfer.preglide.engine.suggest.Learned
 import name.alexwayfer.preglide.engine.suggest.Meant
 import name.alexwayfer.preglide.engine.suggest.NextMix
 import name.alexwayfer.preglide.engine.suggest.PER_BILLION
@@ -23,6 +24,12 @@ internal const val GLIDED_WORDS = 16
 /** A manual capital adds four nats to a name's prior; the glide's shape can still outweigh it. */
 internal const val CAPITAL_GLIDE_BONUS = 4f
 
+/** A one-letter fallback must be much likelier before it can explain away the rest of a path to space. */
+private const val SINGLE_LETTER_TAIL_COST = 6f
+
+/** Prefer the trimmed path when keeping a possible first letter barely improves the fit. */
+private const val EARLIER_START_COST = 1f
+
 /**
  * A word a glide may mean, in the dictionary's spelling, and what it was scored by: its [frequency] per billion
  * words, how likely it comes next by the context, per billion, null without the prediction model, how many [uses]
@@ -35,8 +42,8 @@ data class GlidedWord(
     val uses: Int,
     val cost: Float,
     /**
-     * How likely the word is before the user's uses make it likelier, per billion words: by the context, or by its
-     * frequency without it; split as the user writes them among its spellings by е and ё (see [splitByUses]).
+     * How likely the word is before the user's per-word boost, per billion words. Ranking can discount its learned
+     * context. Spellings with е and ё share it by use (see [splitByUses]).
      */
     val likelihood: Double = context ?: frequency.toDouble(),
     /** The uses that make it likelier: its own, or all its spellings' once they are split (see [splitByUses]). */
@@ -45,19 +52,34 @@ data class GlidedWord(
     val contextParts: ContextParts? = null,
     /** The case the user requested, counted after the uses and spelling shares. */
     val capitalBonus: Float = 0f,
+    /** The share of the per-word use boost that remains after comparing the fits. */
+    val useBoostWeight: Double = 1.0,
+    /** The model's contribution before learned followers are added, after mixing and spelling shares. */
+    val modelLikelihood: Double? = contextParts?.let { it.model * it.modelShare },
+    /** The added cost when the glide gives another word stronger geometric evidence. */
+    val fitPenalty: Float = 0f,
 ) {
-    /** How likely the word is meant, the user's uses counted as [withUses] counts them: see [glideScore]. */
-    val score: Double = glideScore(withUses(likelihood, frequency, boostUses), cost - capitalBonus)
+    internal val scoreWithoutLearning: Double = glideScore(modelLikelihood ?: likelihood, cost - capitalBonus)
+
+    /** How likely the word is meant after applying its weighted use boost. */
+    val score: Double = glideScore(likelihoodWithUses(), cost - capitalBonus + fitPenalty)
+
+    private fun likelihoodWithUses(): Double {
+        val boosted = withUses(likelihood, frequency, boostUses)
+        return if (useBoostWeight == 1.0) boosted else likelihood + (boosted - likelihood) * useBoostWeight
+    }
 }
 
 /**
  * What comes before a glided word: the [words] before it, the nearest last, and [next], what the prediction model
- * gives for the text before it, null without the model.
+ * gives for the text before it, null without the model. [learnedAfter] can supply the learned followers of
+ * those words when the model's personal snapshot was taken for an earlier context.
  */
 class WordsBefore(
     val words: List<String> = emptyList(),
     val next: NextTokens? = null,
     val preferCapital: Boolean = false,
+    val learnedAfter: List<List<Learned>>? = null,
 )
 
 /** The words of [glidedScores], alone. */
@@ -85,20 +107,22 @@ fun glidedScores(
 ): List<GlidedWord> {
     val keys = GlideKeys(layout, glide)
     val next = before.next
-    val context = before.words
-    val mix = next?.let { NextMix(model, it, context) }
+    val learnedAfter = before.learnedAfter ?: model.personal.rankedAfter(before.words)
+    val mix = next?.let { NextMix(it, learnedAfter) }
     val likely = next?.likeliest?.map { next.prediction.spellings[it] }.orEmpty() +
-        model.personal.rankedAfter(context).flatten().map { it.spelling } +
+        learnedAfter.flatten().map { it.spelling } +
         model.personal.all().map { it.spelling }
-    val found = LinkedHashMap<String, Meant>()
-    for (meant in model.dictionary.glided(keys, GLIDED_WORDS + model.personal.removedCount, before.preferCapital)) {
-        found[keyOf(meant.word)] = meant
-    }
-    for (word in likely) {
-        // The letters have no keys for digits: a word with one, as "топ-3", is no glide's.
-        if (keyOf(word) !in found && word.none(Char::isDigit)) {
-            keys.costOf(word)?.let { found[keyOf(word)] = Meant(word, it, model.dictionary.frequency(word)) }
+    val found = matchingWords(model, keys, before.preferCapital, likely)
+    glide.earlierStart?.let { earlier ->
+        val matches = matchingWords(model, GlideKeys(layout, earlier), before.preferCapital, likely)
+        for ((key, meant) in matches) {
+            val cost = meant.cost + EARLIER_START_COST
+            if (cost < (found[key]?.cost ?: Float.POSITIVE_INFINITY)) found[key] = meant.copy(cost = cost)
         }
+    }
+    singleLetterReading(model, layout, glide)?.let { meant ->
+        val key = keyOf(meant.word)
+        if (meant.cost < (found[key]?.cost ?: Float.POSITIVE_INFINITY)) found[key] = meant
     }
     val scored = found.values.filterNot { model.personal.isRemoved(it.word) }.map { meant ->
         GlidedWord(
@@ -113,7 +137,37 @@ fun glidedScores(
             ),
         )
     }
-    return splitByUses(scored).sortedWith(compareByDescending<GlidedWord> { it.score }.thenBy { it.word }).take(count)
+    val initial = if (glide.earlierStart == null) GlideInitial(layout, glide.start) else null
+    return splitByUses(scored).rankGlideWords(initial).take(count)
+}
+
+private fun matchingWords(
+    model: LanguageModel,
+    keys: GlideKeys,
+    preferCapital: Boolean,
+    likely: List<String>,
+): MutableMap<String, Meant> {
+    val found = LinkedHashMap<String, Meant>()
+    for (meant in model.dictionary.glided(keys, GLIDED_WORDS + model.personal.removedCount, preferCapital)) {
+        found[keyOf(meant.word)] = meant
+    }
+    for (word in likely) {
+        // The letters have no keys for digits: a word with one, as "топ-3", is no glide's.
+        if (keyOf(word) !in found && word.none(Char::isDigit)) {
+            keys.costOf(word)?.let { found[keyOf(word)] = Meant(word, it, model.dictionary.frequency(word)) }
+        }
+    }
+    return found
+}
+
+private fun singleLetterReading(model: LanguageModel, layout: KeyboardLayout, glide: Glide): Meant? {
+    val word = glide.singleLetterBeforeSpace?.toString()?.let { letter ->
+        model.dictionary.spellingOf(letter) ?: model.personal.learned(letter)?.spelling
+    } ?: return null
+    val start = GlideKeys(layout, Glide(listOf(glide.start), glide.rowHeight))
+    return start.costOf(word)?.let { cost ->
+        Meant(word, cost + SINGLE_LETTER_TAIL_COST, model.dictionary.frequency(word))
+    }
 }
 
 /**
@@ -131,11 +185,10 @@ const val SURE_GLIDE_MARGIN = 4.0
 
 /**
  * How much better, in nats of shape cost, another word must fit a glide than its best word for the glide not to be
- * sure of it, whatever the scores: then the context or the user's uses alone put the best word ahead, as сможешь over
- * созреешь, glided twice. Of the user's sure glides logged till 2026-10-25, 5.5% had such a word, and 8 of the 24
- * swaps among the sure glides came from them.
+ * sure of it, whatever the scores: then the context or the user's uses alone put the best word ahead, as знаешь over
+ * зашли or создал over создавал.
  */
-const val SURE_SHAPE_MARGIN = 2f
+const val SURE_SHAPE_MARGIN = 0.8f
 
 /**
  * Whether a glide is sure of the first of [words], its likeliest first (see [glidedScores]): it scores

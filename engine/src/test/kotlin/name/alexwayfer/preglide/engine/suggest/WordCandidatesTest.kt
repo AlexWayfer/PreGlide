@@ -28,9 +28,41 @@ class WordCandidatesTest {
     }
 
     @Test
+    fun undoingAnEarlierPendingUseKeepsTheLaterUseOfTheSameWord() {
+        val three = LearningPolicy(uses = 3)
+        words.observe(first, three)
+        words.observe(second, three)
+
+        words.undoRecentOccurrence(first)
+
+        assertEquals(listOf(second), words.candidates.pending[keyOf(first.spelling)])
+        assertNull(words.learned(first.spelling))
+    }
+
+    @Test
+    fun movingAContextKeepsTheWordCountAndItsUnchangedShorterContext() {
+        val before = listOf("wrong", "next")
+        val after = listOf("right", "next")
+        val use = second.copy(context = before)
+        val always = LearningPolicy(uses = 1)
+        words.observe(use, always)
+        words.observe(use.copy(time = 3), always)
+
+        val updated = words.moveRecentOccurrence(use, after)
+
+        assertEquals(2, words.learned(use.spelling)?.count)
+        assertEquals(Learned(use.spelling, 2, 3, 0), words.after("next").single())
+        assertEquals(1, words.after(before).single().count)
+        assertEquals(1, words.after(after).single().count)
+        words.undoRecentOccurrence(updated)
+        assertEquals(1, words.learned(use.spelling)?.count)
+        assertEquals(emptyList<Learned>(), words.after(after))
+    }
+
+    @Test
     fun syncStopsAtTheLocalSectionWithEitherLineEnding() {
         for (ending in listOf("\r\n", "\n")) {
-            val prefix = "w\tknown\t1\t1\t0$ending"
+            val prefix = listOf("w", "known", 1, 1, 0).joinToString("\t", postfix = ending)
             assertEquals(prefix, sharedWordText(prefix + "# local candidates" + ending + "pending\tprivate"))
             assertEquals("", sharedWordText("# local candidates"))
         }

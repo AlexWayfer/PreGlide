@@ -6,18 +6,32 @@ import name.alexwayfer.preglide.engine.suggest.LanguageModel
 import name.alexwayfer.preglide.engine.suggest.LearningPolicy
 import name.alexwayfer.preglide.engine.suggest.WordOccurrence
 import name.alexwayfer.preglide.engine.suggest.isCandidate
+import name.alexwayfer.preglide.engine.suggest.learnNumberEnding
+import name.alexwayfer.preglide.engine.suggest.moveRecentOccurrence
 import name.alexwayfer.preglide.engine.suggest.observe
 import name.alexwayfer.preglide.engine.suggest.pendingSpelling
 import name.alexwayfer.preglide.engine.suggest.undoOccurrence
+import name.alexwayfer.preglide.engine.suggest.undoRecentOccurrence
+import name.alexwayfer.preglide.engine.suggest.unlearnNumberEnding
 import name.alexwayfer.preglide.engine.suggest.PersonalWords
 import name.alexwayfer.preglide.engine.suggest.currentWord
 import name.alexwayfer.preglide.engine.suggest.isLearnable
 import name.alexwayfer.preglide.engine.suggest.learn
 import name.alexwayfer.preglide.engine.suggest.learnedSpelling
 import name.alexwayfer.preglide.engine.suggest.seen
+import java.text.BreakIterator
+import java.util.Locale
 
 /** How much text before the cursor to read for the word a separator ends. */
 private const val WORD_AROUND = 64
+
+/** How many UTF-16 chars the delete key erases at the end of [before], whole for a multi-char emoji grapheme. */
+internal fun deletedCharCount(before: CharSequence): Int {
+    if (before.length <= 1) return 1
+    val boundary = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(before.toString()) }
+    val start = boundary.preceding(before.length)
+    return if (start == BreakIterator.DONE) 1 else (before.length - start).coerceAtLeast(1)
+}
 
 /**
  * The words of [context], the nearest last, that a word is learned after in [model]: back to the nearest that is no
@@ -65,15 +79,41 @@ class Learning(
             val spelling = learnedSpelling(word, sentenceStart = context.isEmpty(), model, kept, candidate)
             val after = learnableContext(context, model)
             log?.learnedAfter(model.personal.seen(spelling, after))
-            model.personal.observe(WordOccurrence(spelling, after, now, kept, beganField), rule)
+            val use = WordOccurrence(spelling, after, now, kept, beganField)
+            model.personal.observe(use, rule)
             personal.changed(personalName(language))
-            return LearnedUse(spelling, after, language, kept, beganField)
+            return LearnedUse(spelling, after, language, kept, beganField, use)
+        }
+
+        override fun learnNumberEnding(ending: String, kind: String, language: Language): LearnedUse? {
+            val model = teachable(language)?.takeIf { language == Language.Russian } ?: return null
+            model.personal.learnNumberEnding(kind, ending)
+            personal.changed(personalName(language))
+            return LearnedUse(ending, listOf(AFTER_NUMBER), language, numberKind = kind)
         }
 
         override fun unlearn(use: LearnedUse) {
             val words = models(use.language)?.personal
-            words?.undoOccurrence(use.spelling, use.context, use.kept, use.beganField)
+            val kind = use.numberKind
+            if (kind != null) words?.unlearnNumberEnding(kind, use.spelling)
+            else words?.undoOccurrence(use.spelling, use.context, use.kept, use.beganField)
             personal.changed(personalName(use.language))
+        }
+
+        override fun unlearnGlide(use: LearnedUse) {
+            if (use.numberKind != null) return unlearn(use)
+            val occurrence = use.occurrence ?: return
+            models(use.language)?.personal?.undoRecentOccurrence(occurrence)
+            personal.changed(personalName(use.language))
+        }
+
+        override fun moveGlideContext(use: LearnedUse, context: List<String>): LearnedUse {
+            val occurrence = use.occurrence
+            val model = models(use.language)
+            if (occurrence == null || model == null) return use
+            val updated = model.personal.moveRecentOccurrence(occurrence, learnableContext(context, model))
+            if (updated !== occurrence) personal.changed(personalName(use.language))
+            return use.copy(context = updated.context, occurrence = updated)
         }
 
         override fun learnNext(word: String, context: List<String>, language: Language) {
@@ -90,10 +130,13 @@ class Learning(
             models(language)?.takeIf { learnsFrom(field.inputType, field.imeOptions) }
     }
     private val learner = TypingLearner(field, teacher, language)
+    internal val recentGlide: RecentGlidePhrase get() = learner.recentGlide
+    internal val manualCapitals = ManualCapitals()
 
     /** Where the words the user ends and the contexts they are learned after are counted, if anywhere. */
     var log: TypingLog? = null
-    private val expectations = EditExpectations()
+    internal var glideReplacements: GlideReplacementTrace? = null
+    internal val expectations = EditExpectations()
     private var selectionStart = 0
     private var selectionEnd = 0
 
@@ -102,6 +145,7 @@ class Learning(
      * ahead of the reports, or where the field last reported the cursor.
      */
     private val cursor: Int get() = expectations.cursor ?: selectionStart
+    private val editEnd: Int get() = expectations.cursor ?: selectionEnd
 
     /**
      * What an email field held when last seen: when the field is left, the app may no longer give its text, so
@@ -111,9 +155,12 @@ class Learning(
 
     /** A field starts, with the selection from [start] to [end]. */
     fun startField(start: Int, end: Int) {
-        selectionStart = start
-        selectionEnd = end
+        glideReplacements?.clear()
+        selectionStart = minOf(start, end)
+        selectionEnd = maxOf(start, end)
         expectations.clear()
+        recentGlide.clear()
+        manualCapitals.clear()
         address = ""
     }
 
@@ -122,12 +169,14 @@ class Learning(
      * whether it was the keyboard's own edit.
      */
     fun selectionChanged(start: Int, end: Int): Boolean {
-        val ours = expectations.reported(start)
-        selectionStart = start
-        selectionEnd = end
+        val moved = minOf(start, end) != selectionStart || maxOf(start, end) != selectionEnd
+        selectionStart = minOf(start, end)
+        selectionEnd = maxOf(start, end)
+        val ours = expectations.reported(selectionStart, selectionEnd)
+        if (start != end || moved && !ours) glideReplacements?.clear()
         // With later edits of the keyboard still to be reported, the field's text holds them already and is ahead of
         // this cursor: the word at the cursor is read at the last one's report.
-        if (expectations.cursor == null) learner.updated(start, ours)
+        if (expectations.cursor == null) learner.updated(selectionStart, ours)
         if (isEmailField(field.inputType)) {
             val before = field.textBeforeCursor(EMAIL_LENGTH) ?: ""
             address = "$before${field.textAfterCursor(EMAIL_LENGTH) ?: ""}".trim()
@@ -143,32 +192,47 @@ class Learning(
         // The field is read for a digit alone: whether a word with letters is typed before it.
         val inWord = goesInWord(char) { field.textBeforeCursor(WORD_AROUND) ?: "" }
         if (inWord) {
-            learner.beforeEdit(cursor)
+            learner.beforeEdit(cursor, editEnd)
         } else {
             log?.wordEnded(currentWord(field.textBeforeCursor(WORD_AROUND) ?: ""))
             learner.beforeSeparator(char)
         }
     }
 
-    /** Before the keyboard deletes back from the cursor, changing the word there. */
-    fun beforeBackspace() {
-        learner.beforeEdit(cursor)
-        expectEdit(SuggestionEdit(deleteBefore = 1, text = ""))
+    /** Before backspace changes the word at the cursor. Returns whether it erases a manually shifted letter. */
+    fun beforeBackspace(): Boolean {
+        learner.beforeEdit(cursor, editEnd)
+        val deleted = deletedCharCount(field.textBeforeCursor(WORD_AROUND) ?: "")
+        val manual = manualCapitals.contains(cursorAfterEdit(cursor, editEnd, deleteBefore = deleted, inserted = 0))
+        expectEdit(SuggestionEdit(deleteBefore = deleted, text = ""))
+        return manual
     }
 
     /** Before a swipe from backspace selects words to erase: the word being typed is not learned. */
     fun beforeSelectingWords() {
+        glideReplacements?.clear()
         learner.beforeSelecting()
     }
 
     /**
      * The keyboard made [edit] at the cursor, or in place of the selection: the field reports it next. [reverted] when
      * the edit puts back the word as the user typed it, its text, in place of autocorrect's word right before: the
-     * user meant it so.
+     * user meant it so. [manualCapital] records a capital typed with one-shot Shift in this edit.
      */
-    fun expectEdit(edit: SuggestionEdit, reverted: Boolean = false) {
+    fun expectEdit(edit: SuggestionEdit, reverted: Boolean = false, manualCapital: Boolean = false) {
         if (reverted) learner.reverted(edit.text)
+        val from = cursorAfterEdit(cursor, editEnd, edit.deleteBefore, inserted = 0)
+        glideReplacements?.edited(from, editEnd + edit.deleteAfter, edit.text)
+        manualCapitals.edited(from, editEnd + edit.deleteAfter, edit.text, manualCapital)
         expectations.expect(edit, selectionStart, selectionEnd)
+    }
+
+    internal fun erasedGlide(edit: SuggestionEdit, slip: GlideSlip?) {
+        expectEdit(edit)
+        val trace = glideReplacements ?: return
+        if (slip != null && learnsFrom(field.inputType, field.imeOptions)) {
+            trace.erased(slip, cursor)
+        }
     }
 
     /**
@@ -177,7 +241,7 @@ class Learning(
      */
     fun chose(word: String, kept: Boolean = false) {
         log?.wordEnded(word)
-        learner.chose(word, cursor, kept)
+        learner.chose(word, cursor, kept, selectionEnd = editEnd)
     }
 
     /** Before the glided [word] goes in at the cursor as a word of its own. Returns where it starts. */
@@ -190,7 +254,7 @@ class Learning(
      * Before the word glided last, which starts at [start], goes: erased whole, or with [instead] in its place.
      */
     fun tookBackGlide(start: Int, instead: String?) {
-        learner.tookBackGlide(start, instead)
+        learner.tookBackGlide(start, instead, cursor)
     }
 
     /**
@@ -198,6 +262,7 @@ class Learning(
      * what was learned is saved now.
      */
     fun finishField() {
+        glideReplacements?.finish()
         learner.finishField()
         val addresses = emails()
         if (addresses != null && isEmailAddress(address)) {

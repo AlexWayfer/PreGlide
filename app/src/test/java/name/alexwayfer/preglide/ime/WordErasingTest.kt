@@ -10,6 +10,7 @@ class WordErasingTest {
     private class Field(var text: String, var start: Int = text.length, var end: Int = start) : WordField {
         var shown = Int.MAX_VALUE
         var tells = true
+        var acceptsDeletion = true
 
         val selected get() = text.substring(start, end)
 
@@ -26,9 +27,11 @@ class WordErasingTest {
             this.end = end
         }
 
-        override fun eraseSelection() {
+        override fun eraseSelection(): Boolean {
+            if (!acceptsDeletion) return false
             text = text.removeRange(start, end)
             end = start
+            return true
         }
     }
 
@@ -38,7 +41,7 @@ class WordErasingTest {
         WordErasing(
             field,
             { events += "selecting" },
-            { capital -> events += if (capital) "erased a capital" else "erased" },
+            { _, _ -> events += "erased" },
             { events += "ended" },
         )
 
@@ -66,7 +69,33 @@ class WordErasingTest {
         erasing.endSwipe(lifted = true)
 
         assertEquals("Привет. ", field.text)
-        assertEquals(listOf("selecting", "erased a capital", "ended"), events)
+        assertEquals(listOf("selecting", "erased", "ended"), events)
+    }
+
+    @Test
+    fun onlyACommittedSwipeReportsTheDeletedRange() {
+        val field = Field("это кот снова тут")
+        val deleted = mutableListOf<Pair<FieldSelection, Int>>()
+        val erasing = WordErasing(
+            field, {},
+            afterErasing = { before, start -> deleted += before to start },
+        )
+        erasing.startSwipe()
+        erasing.select(2)
+        erasing.endSwipe(lifted = false)
+        field.acceptsDeletion = false
+        erasing.startSwipe()
+        erasing.select(2)
+        erasing.endSwipe(lifted = true)
+        assertTrue(deleted.isEmpty())
+        assertEquals(field.text.length to field.text.length, field.start to field.end)
+
+        field.acceptsDeletion = true
+        erasing.startSwipe()
+        erasing.select(2)
+        erasing.endSwipe(lifted = true)
+
+        assertEquals(listOf(FieldSelection("это кот снова тут", 17, 17) to 8), deleted)
     }
 
     @Test
@@ -100,7 +129,7 @@ class WordErasingTest {
     }
 
     @Test
-    fun wordsErasedFromALowercaseOneTellNoCapital() {
+    fun aSwipeErasesOnlyTheSelectedWords() {
         val field = Field("город Москва и область")
         val erasing = erasing(field)
 

@@ -214,7 +214,9 @@ class PersonalWordsTest {
         personal.remove("тадалафил", time = 7)
         val text = StringBuilder().also { personal.write(it) }.toString()
 
-        val read = PersonalWords.read((text + "x\tнечто\nw\tбитое\n").lineSequence())
+        val read = PersonalWords.read(
+            (text + listOf("x\tнечто", "w\tбитое").joinToString("\n", postfix = "\n")).lineSequence(),
+        )
 
         assertEquals(personal.all().toSet(), read.all().toSet())
         assertEquals(personal.after("ну"), read.after("ну"))
@@ -228,7 +230,12 @@ class PersonalWordsTest {
         val text = buildString { personal.write(this) }
 
         val read = PersonalWords.read(text.lineSequence())
-        val older = PersonalWords.read(sequenceOf("p\tну\tпривет\t3\t4", "n\tа б в г\tслово\t1\t1"))
+        val older = PersonalWords.read(
+            sequenceOf(
+                listOf("p", "ну", "привет", 3, 4).joinToString("\t"),
+                listOf("n", "а б в г", "слово", 1, 1).joinToString("\t"),
+            ),
+        )
 
         assertEquals(listOf(Learned("дела", 1, 5)), read.after(listOf("ну", "как", "твои")))
         assertEquals(listOf(Learned("дела", 1, 5)), read.after(listOf("твои")))
@@ -291,7 +298,10 @@ class PersonalWordsTest {
         val text = buildString { personal.write(this) }
 
         assertEquals(1, PersonalWords.read(text.lineSequence()).learned("кринж")?.kept)
-        assertEquals(Learned("кринж", 3, 5), PersonalWords.read(sequenceOf("w\tкринж\t3\t5")).learned("кринж"))
+        assertEquals(
+            Learned("кринж", 3, 5),
+            PersonalWords.read(sequenceOf(listOf("w", "кринж", 3, 5).joinToString("\t"))).learned("кринж"),
+        )
     }
 
     @Test

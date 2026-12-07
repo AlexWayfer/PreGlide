@@ -65,7 +65,6 @@ internal fun LearnedWordRow(
     modifier: Modifier,
 ) {
     ListItem(
-        headlineContent = { SelectionContainer { Text(word.spelling) } },
         supportingContent = {
             Column {
                 Text(pluralStringResource(R.plurals.learned_typed_times, word.count, word.count))
@@ -83,7 +82,7 @@ internal fun LearnedWordRow(
             }
         },
         modifier = modifier.animateContentSize(),
-    )
+    ) { SelectionContainer { Text(word.spelling) } }
 }
 
 @Composable

@@ -6,6 +6,7 @@ import name.alexwayfer.preglide.engine.predict.NextTokens
 import name.alexwayfer.preglide.engine.predict.Vocabulary
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CorrectionTest {
@@ -26,6 +27,44 @@ class CorrectionTest {
         val tappedWords = suggestions("ьак", model, 3, touches = touches)
 
         assertEquals("так", correction("ьак", tappedWords, model, null, touches))
+    }
+
+    @Test
+    fun keepsTheEndingOfALearnedNounAndStillSuggestsTheAlternative() {
+        val dictionary = File("../app/src/main/assets/dictionaries/ru.tsv").reader().use(Dictionary::read)
+        val personal = PersonalWords().apply {
+            learn("коммит", null, 1)
+            learn("коммиты", null, 2)
+        }
+        val model = LanguageModel(dictionary, personal = personal)
+        val layout = russian.layout
+        val typed = "Коммиту"
+        val points = typed.lowercase().map { layout.places.getValue(it).center }.toMutableList()
+        points[points.lastIndex] = layout.places.getValue('у').pointAt(0.1f, 0.9f)
+        val touches = Touches(layout, points)
+        val words = suggestions(typed, model, 3, touches = touches)
+
+        assertTrue("Коммиты" in words)
+        assertEquals(null, correction(typed, words, model, null, touches))
+    }
+
+    @Test
+    fun correctsAnEndingThatIsNotAValidNounForm() {
+        val personal = PersonalWords().apply {
+            learn("коммит", null, 1)
+            learn("коммиты", null, 2)
+        }
+
+        assertEquals("коммиты", correction("коммитц", listOf("коммиты"), model(personal), null, russian))
+    }
+
+    @Test
+    fun protectsPlausibleEndingsOfDictionaryNouns() {
+        val dictionary = Dictionary.parse(sequenceOf("блог\t10", "блогик\t100000", "блогык\t100000"))
+        val model = LanguageModel(dictionary)
+
+        assertEquals(null, correction("блоги", listOf("блогик"), model, null, russian))
+        assertEquals("блогык", correction("блогы", listOf("блогык"), model, null, russian))
     }
 
     @Test
@@ -109,5 +148,35 @@ class CorrectionTest {
             "дела",
             correction("как дкла", listOf("дела"), model(), NextTokens(prediction, probabilities), russian),
         )
+    }
+
+    @Test
+    fun aHyphenTypedByMistakeIsRemovedBySuggestionsAndCorrection() {
+        val model = LanguageModel(
+            Dictionary.parse(
+                sequenceOf("антидепрессанты\t2429", "депрессанты\t500", "как-то\t20000", "кто\t50000", "кто-то\t10000"),
+            ),
+        )
+        val words = suggestions("анти-депрессанты", model, 3, touches = russian)
+
+        assertEquals("антидепрессанты", words.firstOrNull())
+        assertEquals("антидепрессанты", correction("анти-депрессанты", words, model, null, russian))
+        assertEquals("антидепрессанты", suggestions("анти-депрес", model, 3, touches = russian).firstOrNull())
+        // Known hyphenated words and words ending in a hyphen keep their hyphen.
+        assertEquals(
+            null,
+            correction("как-то", suggestions("как-то", model, 3, touches = russian), model, null, russian),
+        )
+        assertEquals(listOf("кто-то", "кто-с"), suggestions("кто-", model, 3, touches = russian))
+    }
+
+    @Test
+    fun theRealDictionaryRemovesAnAccidentalHyphenFromAntidepressants() {
+        val dictionary = File("../app/src/main/assets/dictionaries/ru.tsv").reader().use(Dictionary::read)
+        val model = LanguageModel(dictionary)
+        val words = suggestions("анти-депрессанты", model, 3, touches = russian)
+
+        assertEquals("антидепрессанты", words.firstOrNull())
+        assertEquals("антидепрессанты", correction("анти-депрессанты", words, model, null, russian))
     }
 }

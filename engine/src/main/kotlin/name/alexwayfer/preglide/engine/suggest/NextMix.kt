@@ -6,16 +6,19 @@ import name.alexwayfer.preglide.engine.predict.Vocabulary
 import java.util.Locale
 
 /**
- * The model's prediction [next] mixed with the user's next words after [context], the words before, the nearest
- * last, in [model], as counts are: see [PREDICTION_WEIGHT]. The user's next words after the last word mix with the
+ * The model's prediction [next] mixed with the [learned] next words after each length of the context, as counts
+ * are: see [PREDICTION_WEIGHT]. The user's next words after the last word mix with the
  * prediction so, those after the last two with that mix the same way, and so on up to [RANKED_CONTEXT] words: a
  * longer context the user typed before speaks first, and one never typed leaves the shorter one's mix as it is.
  */
-internal class NextMix(model: LanguageModel, private val next: NextTokens, context: List<String>) {
+internal class NextMix(private val next: NextTokens, learned: List<List<Learned>>) {
+    constructor(model: LanguageModel, next: NextTokens, context: List<String>) :
+        this(next, model.personal.rankedAfter(context))
+
     private val prediction = next.prediction
 
     /** The user's next words after the last word of the context, its last two, and so on: the shortest first. */
-    private val levels = model.personal.rankedAfter(context).map(::UsersNext)
+    private val levels = learned.map(::UsersNext)
 
     /** The user's next words after the context, each once. */
     val after: List<Learned> = levels.flatMap { it.words }.distinctBy { keyOf(it.spelling) }
@@ -45,13 +48,24 @@ internal class NextMix(model: LanguageModel, private val next: NextTokens, conte
     fun parts(word: String, frequency: Long): ContextParts {
         val key = keyOf(word)
         val counts = levels.map { LevelCount(it.count(key), it.count) }
-        return ContextParts(fromModel(word, frequency) * PER_BILLION, counts)
+        return ContextParts(fromModel(word, frequency) * PER_BILLION, counts, modelShare)
     }
 
     /** How likely the model alone makes [word], used [frequency] per billion words, before the user's shares. */
     private fun fromModel(word: String, frequency: Long): Double {
         val id = idOf(word)
-        return if (id == Vocabulary.UNKNOWN) unknownShare(frequency) else next.probabilities[id].toDouble()
+        val base = if (id == Vocabulary.UNKNOWN) unknownShare(frequency) else next.probabilities[id].toDouble()
+        return base + mergedPlainProbability(word, id)
+    }
+
+    /** Pools an old model's un-yo'd token when the dictionary merged it into [word], as "объем" into "объём". */
+    private fun mergedPlainProbability(word: String, wordId: Int): Double {
+        val plain = word.replace('ё', 'е').replace('Ё', 'Е')
+        if (plain == word) return 0.0
+        val plainId = idOf(plain)
+        val mergesIntoWord = plainId != Vocabulary.UNKNOWN && plainId != wordId &&
+            prediction.spellings[plainId].equals(word, ignoreCase = true)
+        return if (mergesIntoWord) next.probabilities[plainId].toDouble() else 0.0
     }
 
     /**
@@ -92,7 +106,7 @@ private class UsersNext(val words: List<Learned>) {
  * context the user typed next words after, the shortest first, how often there (see [LevelCount]). For tuning the
  * mix offline.
  */
-class ContextParts(val model: Double, val levels: List<LevelCount>)
+class ContextParts(val model: Double, val levels: List<LevelCount>, val modelShare: Double = 1.0)
 
 /** How many times the user typed a word after one context, and any word after it in all. */
 data class LevelCount(val count: Int, val total: Int)

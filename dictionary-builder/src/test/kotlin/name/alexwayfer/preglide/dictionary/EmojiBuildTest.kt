@@ -58,10 +58,27 @@ class EmojiBuildTest {
         build().run()
 
         val palette = Files.readString(root.resolve("assets/emoji.txt"))
-        assertTrue(palette.startsWith("=Smileys\n😀\n☺️\n=People\n👋 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿\n"))
+        assertTrue(
+            palette.startsWith(
+                """
+                =Smileys
+                😀
+                ☺️
+                =People
+                👋 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿
+                """.trimIndent() + "\n",
+            ),
+        )
         val russian = Files.readString(root.resolve("assets/ru.tsv"))
-        assertTrue(russian.startsWith("😀\tшироко улыбается\tлицо|радость|смех\n"))
-        assertTrue(Files.readString(root.resolve("assets/en.tsv")).startsWith("😀\tgrinning face\tface|grin\n"))
+        assertTrue(
+            russian.startsWith(
+                listOf("😀", "широко улыбается", "лицо|радость|смех").joinToString("\t", postfix = "\n"),
+            ),
+        )
+        assertTrue(
+            Files.readString(root.resolve("assets/en.tsv"))
+                .startsWith(listOf("😀", "grinning face", "face|grin").joinToString("\t", postfix = "\n")),
+        )
         assertEquals(
             listOf("Emoji: 8, 2 with skin tones", "Names in ru: 5 of 8", "Names in en: 8 of 8"),
             reports,

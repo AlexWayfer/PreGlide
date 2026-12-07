@@ -26,6 +26,7 @@ internal class KeyboardBench(
     class Field : SuggestionField {
         var text = ""
         var after = ""
+        var selected: String? = null
         override var inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         override var imeOptions = 0
 
@@ -36,6 +37,7 @@ internal class KeyboardBench(
         override fun replace(deleteBefore: Int, text: String, deleteAfter: Int) {
             this.text = this.text.dropLast(deleteBefore) + text
             after = after.drop(deleteAfter)
+            selected = null
         }
     }
 
@@ -71,6 +73,10 @@ internal class KeyboardBench(
         override fun wantsCapital(): Boolean? =
             if (connected) field.text.isEmpty() || field.text.endsWith(". ") else null
 
+        override fun selectedWordStartsWithCapital(): Boolean = field.selected?.let {
+            hasSelectedWordCapital(it, field.text.takeLast(2), field.after.take(2))
+        } == true
+
         override fun textBeforeDelete(): CharSequence? = if (connected) field.text.takeLast(2) else null
     }
 
@@ -85,7 +91,8 @@ internal class KeyboardBench(
         LanguageModel(Dictionary.parse(words), personal = personal.load(personalName(Language.Russian)))
     }
     private val models = LanguageModels(CoroutineScope(now), now) { model }
-    val keyboard = KeyboardState()
+    val glideStages = mutableListOf<String>()
+    val keyboard = KeyboardState(shiftLog = { glideStages += it })
 
     /** The lines logged about typing. */
     val logged = mutableListOf<String>()
@@ -104,7 +111,10 @@ internal class KeyboardBench(
         emails = { null },
         personal = personal,
         clock = { 42 },
-    ).apply { policy = { LearningPolicy(uses = 1) } }
+    ).apply {
+        policy = { LearningPolicy(uses = 1) }
+        glideReplacements = GlideReplacementTrace { glideStages += it }
+    }
     private val removal = WordRemoval(
         field,
         language = { Language.Russian },
@@ -126,7 +136,12 @@ internal class KeyboardBench(
         GlideContexts(CoroutineScope(now), now),
         GlideOptions(erasesWord = { true }, bringsBackWords = { bringsBackGlides }, strip = { glideStrip }),
         // Android's log does not run on the JVM.
-        GlideHooks(log = {}, afterGlide = { typing.autoCapitalize() }),
+        GlideHooks(
+            log = {},
+            afterGlide = { typing.autoCapitalize(source = "afterGlide") },
+            clock = { 42 },
+            stageRecorded = { glideStages += it },
+        ),
     )
     val typing = KeyTyping(keyboard, suggestions, learning, glideTyping, removal, output)
     val emojiChoice = EmojiChoice(keyboard, field, suggestions, learning, glideTyping) { typing.autoCapitalize() }
@@ -145,7 +160,7 @@ internal class KeyboardBench(
 
     /** Glides [word] in. */
     fun glide(word: String) {
-        glideTyping.glided(glideThrough(word))
+        glideTyping.glided(listOf(glideThrough(word)))
         reported()
     }
 

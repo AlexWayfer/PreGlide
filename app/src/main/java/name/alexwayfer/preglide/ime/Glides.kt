@@ -1,5 +1,6 @@
 package name.alexwayfer.preglide.ime
 
+import kotlinx.coroutines.withContext
 import name.alexwayfer.preglide.engine.glide.Glide
 import name.alexwayfer.preglide.engine.glide.GlidedWord
 import name.alexwayfer.preglide.engine.glide.WordsBefore
@@ -7,31 +8,32 @@ import name.alexwayfer.preglide.engine.glide.glidedScores
 import name.alexwayfer.preglide.engine.layout.KeyboardLayout
 import name.alexwayfer.preglide.engine.predict.NextTokens
 import name.alexwayfer.preglide.engine.suggest.LanguageModel
+import name.alexwayfer.preglide.engine.suggest.Learned
 import name.alexwayfer.preglide.engine.suggest.PersonalWords
 import name.alexwayfer.preglide.engine.suggest.RANKED_CONTEXT
+import name.alexwayfer.preglide.engine.suggest.rankedAfter
 import name.alexwayfer.preglide.engine.suggest.wordContext
+import kotlin.coroutines.CoroutineContext
 
 /**
- * The words glided into [field] in the [keyboard]'s language: read from a glide with [model], the language's model
- * once loaded, and [next], the prediction for the text before the word when it is ready; typed with the cursor right
- * after them; and, right after, erased whole, or chosen from the strip with the keyboard's [ownSpace] after it, as
- * the glided word or another one the glide may have meant, which leaves the glide done with.
+ * The words glided into [field] in the [keyboard]'s language, read with [model] and [prediction] when available.
+ * The cursor follows the last word, which can be erased whole or replaced from the strip. Selecting it or another
+ * candidate from the strip puts the keyboard's [ownSpace] after it.
  */
 class Glides(
     private val keyboard: KeyboardState,
     private val field: SuggestionField,
     private val ownSpace: OwnSpace,
     private val model: () -> LanguageModel?,
-    private val next: (LanguageModel, CharSequence) -> Next,
+    private val prediction: ContextPrediction?,
+    private val keys: CoroutineContext,
 ) {
     /** The word a glide typed last, while the strip offers others in its place; null otherwise. */
     private var glided: Glided? = null
+    private var glidedEnd = 0
 
-    /**
-     * The word a glide typed, put past swapping by the char typed right after it, while a backspace erasing that
-     * char brings it back (see [backspacing]); null otherwise.
-     */
-    private var passed: Glided? = null
+    /** Earlier glided words in this field that deleting back to their end can bring back. */
+    internal val history = GlideHistory()
 
     /** Whether the strip offers the next words after the word glided last, and shows them yet. */
     val nextWords = GlideNextWords(::last) { keyboard.nextWordsTurns++ }
@@ -48,48 +50,79 @@ class Glides(
      */
     fun reading(): GlideReading? {
         val model = (if (glidesIn(field.inputType)) model() else null) ?: return null
-        val before = textBeforeCursor
+        val before = textBeforeCursor.toString()
         // The text the glided word goes after, with the space put before it.
         val context = if (glideNeedsSpace(before)) "$before " else before
         val previous = wordContext(context, RANKED_CONTEXT)
         // The user's words change on this thread as they type; the reading gets them as they are now.
         val personal = PersonalWords.snapshot(model.personal, previous)
         val snapshot = LanguageModel(model.dictionary, model.nextWords, personal)
-        val answer = next(model, context)
+        val language = keyboard.language
+        val wholeText = before.length < TEXT_BEFORE_CURSOR
+        val answer = prediction?.nextFor(language, model.dictionary, context, wholeText) ?: Next.None
+        val first = WordsBefore(
+            previous, (answer as? Next.Ready)?.tokens, prefersWordCapital(context, keyboard.shift, field.inputType),
+        )
         return GlideReading(
             snapshot,
-            KeyboardLayout.of(keyboard.language),
-            (answer as? Next.Ready)?.tokens,
-            previous,
+            KeyboardLayout.of(language),
+            GlideReading.Context(context, first),
             contextComing = answer == Next.Waiting,
-            preferCapital = prefersWordCapital(context, keyboard.shift, field.inputType),
+            predict = prediction?.forGlide(language, wholeText),
+            learnedAfter = { words -> withContext(keys) { model.personal.rankedAfter(words) } },
         )
     }
 
-    /** [words] read from a glide, in the case the shift key sets now, or the field wants after a mark. */
-    fun cased(words: List<String>): List<String> {
-        val shift = shiftForNextWord(keyboard.shift, textBeforeCursor, field.inputType)
-        return words.map { casedForShift(it, shift) }
+    internal val hasGlideModel: Boolean get() = prediction?.hasGlideModel(keyboard.language) == true
+
+    /** [words] read from a glide, in the case [shift] sets or the field wants after [before]. */
+    fun cased(
+        words: List<String>,
+        before: CharSequence = textBeforeCursor,
+        shift: ShiftState = keyboard.shift,
+        onShift: ((ShiftState) -> Unit)? = null,
+    ): List<String> {
+        val next = shiftForNextWord(shift, before, field.inputType)
+        onShift?.invoke(next)
+        return words.map { casedForShift(it, next) }
     }
 
     /**
      * Types the first of [words] at the cursor, as glided, and offers the rest in its place, or, with [nextWords],
      * the words likely after it; it starts at [start] in the field. Returns the edit made.
      */
-    fun type(words: List<String>, start: Int, nextWords: Boolean = false): SuggestionEdit {
-        val edit = glideEdit(textBeforeCursor, words.first())
+    fun type(
+        words: List<String>,
+        start: Int,
+        nextWords: Boolean = false,
+        bringsBack: Boolean = true,
+    ): SuggestionEdit {
+        val before = textBeforeCursor
+        val end = start + gluedPrefix(before).length + words.first().length
+        val edit = glideEdit(before, words.first())
+        if (bringsBack) last()?.let { history.remember(it, before, glidedEnd) } else history.clear()
+        history.typedAt(end - edit.text.length)
         field.replace(edit.deleteBefore, edit.text)
         // No space of the keyboard's own follows the word until one is chosen from the strip.
         ownSpace.forget()
         glided = Glided(edit.text, words.first(), start, words.drop(1), nextWords)
+        glidedEnd = end
         this.nextWords.typed()
         erasedTo = null
-        passed = null
         return edit
     }
 
-    /** The word a glide typed last, while it is still what the cursor follows; null otherwise. */
-    fun last(): Glided? = glided?.takeIf { it.isLast(textBeforeCursor) }
+    /** The word a glide typed last, or one deleting just returned to the end of; null otherwise. */
+    fun last(): Glided? {
+        val before = textBeforeCursor
+        val current = glided?.takeIf { it.isLast(before) }
+        if (current != null) return current
+        glided = null
+        return history.takeAt(before)?.also {
+            glided = it.glided
+            glidedEnd = it.end
+        }?.glided
+    }
 
     /**
      * What the strip offers right after a glide, while the cursor [isPoint]: the glided word, in the middle as the
@@ -109,7 +142,9 @@ class Glides(
      * made, or null when there is no glided word to put it in place of.
      */
     fun swap(word: String): SuggestionEdit? {
-        val edit = last()?.swappedFor(word, field.textAfterCursor(1) ?: "") ?: return null
+        val current = last() ?: return null
+        val edit = current.swappedFor(word, field.textAfterCursor(1) ?: "")
+        history.pruneAfter(glidedEnd - current.text.length)
         field.replace(edit.deleteBefore, edit.text)
         ownSpace.placed(edit.text.takeIf { it.endsWith(' ') })
         glided = null
@@ -120,6 +155,7 @@ class Glides(
     fun erase(): SuggestionEdit? {
         val last = last() ?: return null
         val edit = last.erased()
+        history.erasedTo(glidedEnd - last.text.length)
         field.replace(edit.deleteBefore, edit.text)
         ownSpace.forget()
         glided = null
@@ -133,33 +169,38 @@ class Glides(
      */
     fun owesSpace(): Boolean = erasedTo?.let { it == textBeforeCursor.toString() } == true
 
-    /** Something else was typed, or the cursor moved: the strip no longer offers words for the glide. */
+    /** The cursor moved or the field changed outside normal typing: no glided words stay remembered. */
     fun forget() {
         glided = null
         erasedTo = null
-        passed = null
+        history.clear()
     }
 
     /**
-     * A char goes right after the word glided last, as a space or a mark: the strip no longer offers words for the
-     * glide, unless a backspace erases that char right away (see [backspacing]).
+     * Text goes in after a glided word: the strip moves on from the glide until deleting brings the cursor back to
+     * the end of the glided word (see [backspacing]).
      */
     fun passOver() {
-        val last = last()
-        forget()
-        passed = last
+        val before = textBeforeCursor
+        val current = last()
+        glided = null
+        erasedTo = null
+        if (current != null) history.remember(current, before, glidedEnd) else history.passed(before)
     }
 
     /**
-     * Before a backspace: one that erases the char typed right after the word glided last brings the glide back, as
-     * right after it, so the strip offers its words again, even where it offered the next words then: the user went
-     * back to fix the word. The next backspace erases a char of it, not the word whole: the user may fix its end.
-     * Any other backspace leaves it done.
+     * Before a backspace, or after a swipe erased words from [erasedFrom]: when [bringsBack] is on, deleting back to
+     * the end of an earlier glided word brings its candidates back to the strip, while the next backspace erases a
+     * char of it rather than the word whole.
      */
-    fun backspacing() {
-        val word = passed ?: return
-        passed = null
-        if (word.isLast(textBeforeCursor.dropLast(1))) glided = word.copy(nextWords = false, broughtBack = true)
+    fun backspacing(bringsBack: Boolean = true, erasedFrom: Int? = null) {
+        if (erasedFrom == null) {
+            history.backspacing(bringsBack)
+        } else {
+            glided = null
+            erasedTo = null
+            history.afterErasingWords(erasedFrom, bringsBack)
+        }
     }
 
     // this.field: in a getter, a bare field is the property's own backing field.
@@ -210,23 +251,33 @@ class GlideNextWords(private val last: () -> Glided?, private val turned: () -> 
 }
 
 /**
- * What reading a glide takes, apart from the keyboard's state, so any thread can read it: the [model], with a
- * snapshot of the user's words, the [layout], the prediction [next] for the text before the word, and the words
- * [previous] to it, the nearest last. [contextComing] tells that the prediction was still on its way: a reading
- * gathered again once it came reads with it.
+ * What reading a glide takes, apart from the keyboard's state: the [model] with a snapshot of the user's words,
+ * the [layout], and the context [first] for its first word. [predict] and [learnedAfter] give the model's answer
+ * and the user's learned next words for the growing context. [contextComing] tells that the first prediction
+ * was still on its way, so a reading gathered again once it came reads with it.
  */
-class GlideReading(
+class GlideReading internal constructor(
     private val model: LanguageModel,
     private val layout: KeyboardLayout,
-    private val next: NextTokens?,
-    private val previous: List<String>,
-    val contextComing: Boolean = false,
-    private val preferCapital: Boolean = false,
+    internal val first: Context,
+    val contextComing: Boolean,
+    private val predict: (suspend (String) -> NextTokens)?,
+    private val learnedAfter: suspend (List<String>) -> List<List<Learned>>,
 ) {
-    /** The words [glide] may mean, the likeliest first, in the dictionary's spelling. */
-    fun words(glide: Glide): List<String> = scores(glide).map { it.word }
+    internal class Context(val text: String, val before: WordsBefore)
 
-    /** [words] with what each was scored by. */
-    fun scores(glide: Glide): List<GlidedWord> =
-        glidedScores(model, layout, glide, STRIP_SLOTS + 1, WordsBefore(previous, next, preferCapital))
+    internal val canRevise: Boolean get() = predict != null
+
+    /** The candidates for a glide read at the cursor. */
+    fun words(glide: Glide): List<String> = scores(glide, first).map { it.word }
+
+    internal suspend fun after(context: Context, word: String, punctuation: Char? = null): Context {
+        val text = "${context.text}$word${punctuation?.toString().orEmpty()} "
+        val before = wordContext(text, RANKED_CONTEXT)
+        val next = predict?.invoke(text)
+        return Context(text, WordsBefore(before, next, learnedAfter = learnedAfter(before)))
+    }
+
+    internal fun scores(glide: Glide, context: Context): List<GlidedWord> =
+        glidedScores(model, layout, glide, STRIP_SLOTS + 1, context.before)
 }

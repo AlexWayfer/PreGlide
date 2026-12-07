@@ -59,7 +59,16 @@ class SavedClipsTest {
 
     @Test
     fun aCardShowsTheStartOfATextWithItsLines() {
-        assertEquals("Konbini Cleanup:\n* те же ассеты", cardText("\n Konbini Cleanup:\n* те же ассеты \n"))
+        assertEquals(
+            "Konbini Cleanup:\n* те же ассеты",
+            cardText(
+                """
+                |
+                | Konbini Cleanup:
+                |* те же ассеты 
+                """.trimMargin(),
+            ),
+        )
         assertEquals(300, cardText("а".repeat(10_000)).length)
     }
 

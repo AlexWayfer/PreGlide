@@ -49,7 +49,16 @@ class DeviceFilterTest {
     @Test
     fun eachFilterShowsTheWordsOfItsDevices() {
         val words = PersonalWords().apply { learn("привет", previous = null, time = 5) }
-        words.mergeOthers(mapOf("pc" to PersonalWords.read(sequenceOf("w\tпривет\t2\t9\t0", "w\tкотлин\t1\t7\t0"))))
+        words.mergeOthers(
+            mapOf(
+                "pc" to PersonalWords.read(
+                    sequenceOf(
+                        listOf("w", "привет", 2, 9, 0).joinToString("\t"),
+                        listOf("w", "котлин", 1, 7, 0).joinToString("\t"),
+                    ),
+                ),
+            ),
+        )
 
         assertEquals(setOf(Learned("привет", 3, 9), Learned("котлин", 1, 7)), words.shownBy(DeviceFilter.All).toSet())
         assertEquals(listOf(Learned("привет", 1, 5)), words.shownBy(DeviceFilter.ThisDevice))

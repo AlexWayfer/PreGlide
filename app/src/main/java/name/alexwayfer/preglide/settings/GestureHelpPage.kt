@@ -24,7 +24,7 @@ internal fun GestureHelpPage(settings: KeyboardSettings, onBack: () -> Unit) {
     val state = GestureHelpState(
         space, strip, autocorrect, emojiKey, GlideHelp(typing, erasesWord, bringsBackWords), doubleSpacePeriod = period,
     )
-    HelpListPage(stringResource(R.string.settings_gestures), onBack) {
+    SettingsListPage(stringResource(R.string.settings_gestures), onBack) {
         GestureHelp(gestureTips(state))
     }
 }
@@ -34,8 +34,9 @@ internal fun GestureHelp(tips: List<GestureTip>) {
     AnimatedContent(tips, label = "gesture help") { shown ->
         Column {
             shown.forEach { tip ->
-                ListItem(headlineContent = { Text(stringResource(tip.title)) },
-                    supportingContent = { Text(stringResource(tip.text)) })
+                ListItem(supportingContent = { Text(stringResource(tip.text)) }) {
+                    Text(stringResource(tip.title))
+                }
             }
         }
     }

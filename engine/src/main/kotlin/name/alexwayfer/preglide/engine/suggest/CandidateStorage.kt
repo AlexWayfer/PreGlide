@@ -6,14 +6,17 @@ private const val CONTEXT_COLUMN = 5
 
 fun PersonalWords.writeLocal(out: Appendable) {
     write(out)
-    if (candidates.pending.isEmpty() && candidates.promoted.isEmpty()) return
+    if (candidates.pending.isEmpty() && candidates.promoted.isEmpty() && numberEndingUses.isEmpty) return
     out.appendLine(LOCAL)
+    numberEndingUses.write(out)
     for ((kind, table) in listOf("pending" to candidates.pending, "undo" to candidates.promoted)) {
         for (uses in table.values) {
             for (use in uses) {
                 val kept = if (use.kept) 1 else 0
                 val start = if (use.beganField) 1 else 0
-                out.append("$kind\t${use.spelling}\t${use.time}\t$kept\t$start\t${use.context.joinToString(" ")}\n")
+                out.appendLine(
+                    listOf(kind, use.spelling, use.time, kept, start, use.context.joinToString(" ")).joinToString("\t"),
+                )
             }
         }
     }
@@ -25,7 +28,10 @@ fun sharedWordText(text: String): String = localSection.find(text)?.let { text.t
 fun readLocalWords(lines: Sequence<String>): PersonalWords {
     val iterator = lines.iterator()
     val words = PersonalWords.read(iterator.asSequence().takeWhile { it != LOCAL })
-    for (line in iterator) words.readCandidate(line.split('\t'))
+    for (line in iterator) {
+        val fields = line.split('\t')
+        if (fields.first() == NUMBER_ENDING_ROW) words.numberEndingUses.read(fields) else words.readCandidate(fields)
+    }
     return words
 }
 

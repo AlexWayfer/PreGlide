@@ -125,14 +125,23 @@ internal fun SpaceHint(space: SpaceBar?, pressed: Boolean, look: KeyLook, modifi
  * [shown] or not.
  */
 @Composable
-private fun CornerIcon(@DrawableRes icon: Int, shown: Boolean, pressed: Boolean, look: KeyLook, modifier: Modifier) {
+internal fun CornerIcon(
+    @DrawableRes icon: Int,
+    shown: Boolean,
+    pressed: Boolean,
+    look: KeyLook,
+    modifier: Modifier,
+    atStart: Boolean = false,
+) {
     val alpha by animateFloatAsState(if (shown) 1f else 0f, label = "hint")
     val inset = hintInset(look.cornerRadius)
+    val side = if (atStart) Modifier.padding(start = inset.end) else Modifier.padding(end = inset.end)
     Icon(
         painterResource(icon),
         contentDescription = null,
         modifier = modifier
-            .padding(top = inset.top + SpaceIconTop, end = inset.end)
+            .padding(top = inset.top + SpaceIconTop)
+            .then(side)
             .size(SpaceIconSize)
             .graphicsLayer { this.alpha = alpha },
         tint = hintColor(pressed, MaterialTheme.colorScheme),

@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerInputChange
 import name.alexwayfer.preglide.engine.glide.Glide
+import name.alexwayfer.preglide.engine.glide.GlideStrokeTrace
 import name.alexwayfer.preglide.engine.layout.KeyPoint
 import name.alexwayfer.preglide.engine.layout.KeyboardLayout
 import kotlin.time.Duration.Companion.milliseconds
@@ -23,9 +25,13 @@ val PREVIEW_EVERY = 250.milliseconds
 
 /** What follows a glide over the letters: the words it may mean [preview]ed as it goes, and it [glided] whole. */
 interface GlideListener {
-    fun preview(glide: Glide)
+    val tracesStrokes: Boolean
 
-    fun glided(glide: Glide)
+    fun preview(stroke: List<Glide>)
+
+    fun cancelPreview()
+
+    fun glided(stroke: List<Glide>, trace: GlideStrokeTrace? = null)
 }
 
 /** What a point not drawn yet has for its time: the next frame stamps it. */
@@ -55,28 +61,34 @@ class GlideTrail {
         private set
 
     private val path = ArrayList<Offset>()
+    private val times = ArrayList<Long>()
+    internal val latestSampleTime: Long? get() = times.lastOrNull()
 
     /** Whether there is anything to draw, or a glide to follow. */
     val showing: Boolean get() = gliding || points.isNotEmpty()
 
     /** A glide begins at [at], in the window, where the finger came down. */
-    fun start(at: Offset) {
+    fun start(at: Offset, time: Long = 0L) {
         gliding = true
         points.clear()
         path.clear()
+        times.clear()
         glides++
-        move(at)
+        move(at, time)
     }
 
     /** The finger moved to [to], in the window. */
-    fun move(to: Offset) {
+    fun move(to: Offset, time: Long = 0L) {
         if (!gliding) return
         path += to
+        times += time
         points += TrailPoint(to, UNSTAMPED)
     }
 
     /** The way the finger went so far, while it glides. */
     fun pathSoFar(): List<Offset> = path.toList()
+
+    internal fun sampleTimes(): List<Long> = times.toList()
 
     /** The finger lifted: the trail fades on, and the whole path it went is returned. */
     fun lift(): List<Offset> {
@@ -98,6 +110,22 @@ class GlideTrail {
         }
         while (points.isNotEmpty() && trailFade(time - points.first().time) == 0f) points.removeAt(0)
     }
+}
+
+/** Adds the points between events too, so a fast finger draws a smooth line. */
+internal fun GlideTrail.record(
+    change: PointerInputChange,
+    toWindow: (Offset) -> Offset,
+    onPoint: ((Offset) -> Unit)?,
+) {
+    for (point in change.historical) recordPoint(toWindow(point.position), point.uptimeMillis, onPoint)
+    recordPoint(toWindow(change.position), change.uptimeMillis, onPoint)
+    change.consume()
+}
+
+private fun GlideTrail.recordPoint(at: Offset, time: Long, onPoint: ((Offset) -> Unit)?) {
+    move(at, time)
+    onPoint?.invoke(at)
 }
 
 /** How much of a trail point [age] milliseconds old still shows: fully at first, nothing after [TRAIL_FADE_MS]. */

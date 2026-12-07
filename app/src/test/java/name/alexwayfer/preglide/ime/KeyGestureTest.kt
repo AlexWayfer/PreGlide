@@ -71,6 +71,7 @@ class KeyGestureTest {
 
     private val trail = GlideTrail()
     private val lifts = mutableListOf<List<Offset>>()
+    private var canceledGlides = 0
     private val typed = mutableListOf<Typed>()
     private val touch = KeyTouch()
 
@@ -85,8 +86,15 @@ class KeyGestureTest {
     private val menu = KeyMenu(KeyMenuItem.entries) { chosen += it }
 
     /** Shows a key with [action], from which a finger glides when [glides], with the [menu] its long press offers. */
-    private fun show(action: KeyAction, glides: Boolean = true, menu: KeyMenu? = null) {
-        val glide = GlideStart(trail) { path -> lifts += path }.takeIf { glides }
+    private fun show(
+        action: KeyAction,
+        glides: Boolean = true,
+        menu: KeyMenu? = null,
+        onGlidePoint: ((Offset) -> Unit)? = null,
+    ) {
+        val glide = GlideStart(trail, onStart = { onGlidePoint }, onCancel = { canceledGlides++ }) { path ->
+            lifts += path
+        }.takeIf { glides }
         compose.setContent {
             val haptics = rememberKeyHaptics()
             val bounds = with(LocalDensity.current) { Rect(KEY_LEFT, 0f, KEY_LEFT + 60.dp.toPx(), 48.dp.toPx()) }
@@ -141,7 +149,7 @@ class KeyGestureTest {
         touch {
             tap = keyTapAt(center.x, center.y, width, height)
             down(center)
-            moveBy(Offset(10.dp.toPx(), 0f))
+            moveBy(Offset(36.dp.toPx(), 0f))
             up()
         }
 
@@ -289,19 +297,36 @@ class KeyGestureTest {
         show(YE)
         touch {
             down(center)
-            // Half the key away: a glide.
-            moveBy(Offset(31.dp.toPx(), 0f))
+            // More than seven tenths of the key away: a glide.
+            moveBy(Offset(45.dp.toPx(), 0f))
             assertFalse(touch.pressed)
             moveBy(Offset(40.dp.toPx(), 0f))
             up()
         }
 
         assertEquals(1, lifts.size)
+        assertEquals(0, canceledGlides)
         // Where the finger came down, then where it went, each placed in the window.
-        assertEquals(3, lifts.single().size)
+        assertEquals(4, lifts.single().size)
         assertTrue(lifts.single().all { it.x >= KEY_LEFT })
         assertEquals(emptyList<Typed>(), typed)
         assertFalse(trail.gliding)
+    }
+
+    @Test
+    fun aGlideReportsItsPointsWhileTheFingerIsStillDown() {
+        val points = mutableListOf<Offset>()
+        show(YE, onGlidePoint = { points += it })
+        touch {
+            down(center)
+            moveBy(Offset(45.dp.toPx(), 0f))
+            moveBy(Offset(40.dp.toPx(), 0f))
+        }
+
+        assertEquals(3, points.size)
+        assertTrue(lifts.isEmpty())
+        touch { up() }
+        assertEquals(lifts.single(), points)
     }
 
     @Test
@@ -309,12 +334,13 @@ class KeyGestureTest {
         show(YE)
         touch {
             down(center)
-            moveBy(Offset(31.dp.toPx(), 0f))
+            moveBy(Offset(45.dp.toPx(), 0f))
             moveBy(Offset(40.dp.toPx(), 0f))
             cancel()
         }
 
         assertEquals(emptyList<List<Offset>>(), lifts)
+        assertEquals(1, canceledGlides)
         assertEquals(emptyList<Typed>(), typed)
         assertFalse(trail.gliding)
     }

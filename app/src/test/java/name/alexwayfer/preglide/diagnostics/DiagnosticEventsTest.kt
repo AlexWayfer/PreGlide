@@ -12,7 +12,12 @@ class DiagnosticEventsTest {
     fun glideTotalsHaveTheirOwnSectionAndEmptyTotalsAddNothing() {
         assertEquals("", glideStatisticsReport(emptyList()))
         assertEquals(
-            "\nGlide statistics (all recorded use):\n  kept 100\n  erased 3\n",
+            """
+            |
+            |Glide statistics (all recorded use):
+            |  kept 100
+            |  erased 3
+            |""".trimMargin(),
             glideStatisticsReport(listOf("kept 100", "erased 3")),
         )
     }
@@ -136,7 +141,7 @@ class DiagnosticEventsTest {
 
     @Test
     fun anrTraceWithoutAMainThreadKeepsNothing() {
-        assertEquals("", anrMainThread("\"worker\" prio=5\n  at a.b(c)".lineSequence()))
+        assertEquals("", anrMainThread((""" "worker" prio=5""".trim() + "\n  at a.b(c)").lineSequence()))
         assertNull(topStackFrame(""))
     }
 
@@ -237,14 +242,33 @@ class DiagnosticEventsTest {
             zone = ZoneOffset.UTC,
         )
 
-        assertTrue(report.endsWith("failed\nLog before it:\n  a\n  b\n"))
+        assertTrue(
+            report.endsWith(
+                """
+                failed
+                Log before it:
+                  a
+                  b
+                """.trimIndent() + "\n",
+            ),
+        )
     }
 
     @Test
     fun reportFromTheAppScreenEndsWithTheAppLogEvenWithoutProblems() {
         val report = diagnosticReport(pixel, emptyList(), ZoneOffset.UTC, appLog = listOf("one", "two"))
 
-        assertTrue(report.endsWith("Languages: ru-RU, en-US\n\nApp log:\n  one\n  two\n"))
+        assertTrue(
+            report.endsWith(
+                """
+                |Languages: ru-RU, en-US
+                |
+                |App log:
+                |  one
+                |  two
+                |""".trimMargin(),
+            ),
+        )
     }
 
     @Test

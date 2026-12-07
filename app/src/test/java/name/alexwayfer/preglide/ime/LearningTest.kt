@@ -12,6 +12,7 @@ import name.alexwayfer.preglide.engine.suggest.LearningPolicy
 import name.alexwayfer.preglide.engine.suggest.after
 import name.alexwayfer.preglide.engine.suggest.isRemoved
 import name.alexwayfer.preglide.engine.suggest.learn
+import name.alexwayfer.preglide.engine.suggest.numberEndings
 import name.alexwayfer.preglide.testDispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,6 +193,57 @@ class LearningTest {
         field.type("на 2-разовое ")
 
         assertEquals(listOf(Learned("разовое", 1, 42)), model.personal.after(AFTER_NUMBER))
+    }
+
+    @Test
+    fun typedNumberEndingsAreRankedByFrequencyForTheirKindAfterReloading() {
+        val language = Language.Russian
+        field.type("4-го 4-ю 24-ю 14-м")
+        learning.finishField()
+
+        val reloaded = store.read(personalName(language))
+        assertEquals(listOf("ю", "го", "й"), numberEndings("4-", language, 3, reloaded))
+        assertEquals(listOf("ю", "го", "й"), numberEndings("24-", language, 3, reloaded))
+        assertEquals(listOf("м", "го", "й"), numberEndings("14-", language, 3, reloaded))
+        assertTrue(reloaded.all().isEmpty())
+        assertTrue(reloaded.after(AFTER_NUMBER).isEmpty())
+    }
+
+    @Test
+    fun aChosenNumberEndingIsLearnedAndTakenBackIfErasedRightAway() {
+        val language = Language.Russian
+        field.type("24-ю 4-")
+        learning.chose("го")
+        val edit = pick(field.text, "го")
+        learning.expectEdit(edit)
+        field.replace(edit.deleteBefore, edit.text)
+        learning.selectionChanged(field.text.length, field.text.length)
+
+        assertEquals("24-ю 4-го ", field.text)
+        assertEquals(listOf("го", "ю", "й"), numberEndings("4-", language, 3, model.personal))
+
+        backspace(times = 3)
+
+        assertEquals("24-ю 4-", field.text)
+        assertEquals(listOf("ю", "й", "го"), numberEndings("4-", language, 3, model.personal))
+    }
+
+    @Test
+    fun correctingANumberEndingKeepsOnlyTheNewEnding() {
+        field.type("4-ю ")
+        backspace(times = 2)
+        field.type("м ")
+
+        assertEquals(listOf("м", "й", "го"), numberEndings("4-", Language.Russian, 3, model.personal))
+    }
+
+    @Test
+    fun aFieldThatAsksForNoLearningDoesNotTeachNumberEndings() {
+        field.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        field.type("4-ю ")
+        learning.finishField()
+
+        assertEquals(listOf("й", "го", "х"), numberEndings("4-", Language.Russian, 3, model.personal))
     }
 
     @Test

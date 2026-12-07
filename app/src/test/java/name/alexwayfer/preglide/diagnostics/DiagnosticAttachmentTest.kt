@@ -35,7 +35,11 @@ class DiagnosticAttachmentTest {
 
     @Test
     fun archiveKeepsTheCompleteUtf8ReportAsOneNamedTextFile() {
-        val report = "PreGlide problem report\nAndroid: 11\nОшибка\n"
+        val report = """
+            PreGlide problem report
+            Android: 11
+            Ошибка
+            """.trimIndent() + "\n"
         val output = ByteArrayOutputStream()
         writeDiagnosticArchive(output, "preglide-report.txt", report)
 

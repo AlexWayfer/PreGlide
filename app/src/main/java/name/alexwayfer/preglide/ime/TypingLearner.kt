@@ -3,10 +3,12 @@ package name.alexwayfer.preglide.ime
 import name.alexwayfer.preglide.engine.layout.Language
 import name.alexwayfer.preglide.engine.suggest.AFTER_NUMBER
 import name.alexwayfer.preglide.engine.suggest.LONGEST_CONTEXT
+import name.alexwayfer.preglide.engine.suggest.WordOccurrence
 import name.alexwayfer.preglide.engine.suggest.beginsField
 import name.alexwayfer.preglide.engine.suggest.currentWord
 import name.alexwayfer.preglide.engine.suggest.isNumberEndingWord
 import name.alexwayfer.preglide.engine.suggest.nextWord
+import name.alexwayfer.preglide.engine.suggest.numberKindBefore
 import name.alexwayfer.preglide.engine.suggest.wordContext
 import name.alexwayfer.preglide.engine.suggest.wordRest
 import java.util.Locale
@@ -19,7 +21,8 @@ private const val NAME_CHARS = "_-'"
 
 /**
  * What one learning of a word was: the spelling kept, the words of the sentence before it, the nearest last, the
- * language it went to, whether the user [kept] the word as typed on purpose, and whether it [beganField].
+ * language it went to, whether the user [kept] the word as typed on purpose, and whether it [beganField]. A use
+ * with [numberKind] counts an ending of that kind of number instead of a word.
  */
 data class LearnedUse(
     val spelling: String,
@@ -27,6 +30,8 @@ data class LearnedUse(
     val language: Language,
     val kept: Boolean = false,
     val beganField: Boolean = false,
+    val occurrence: WordOccurrence? = null,
+    val numberKind: String? = null,
 )
 
 /** What [TypingLearner] learns and takes back. */
@@ -38,8 +43,15 @@ interface Teacher {
      */
     fun learn(word: String, context: List<String>, language: Language, kept: Boolean, beganField: Boolean): LearnedUse?
 
+    /** Counts [ending] after a number of [kind]. */
+    fun learnNumberEnding(ending: String, kind: String, language: Language): LearnedUse? = null
+
     /** Takes back what [use] learned: the word and what it came after. */
     fun unlearn(use: LearnedUse)
+
+    fun unlearnGlide(use: LearnedUse) = unlearn(use)
+
+    fun moveGlideContext(use: LearnedUse, context: List<String>): LearnedUse
 
     /**
      * Learns only that [word] of [language] came after [context], whose last word the word before it was changed
@@ -72,6 +84,7 @@ class TypingLearner(
     private var editing: Editing? = null
 
     private val trail = LearnedTrail()
+    internal val recentGlide = RecentGlidePhrase(teacher, trail)
 
     /** The word learned last before a mark cleared the trail: autocorrect's word right before the mark, if any. */
     private var beforeMark: Placed? = null
@@ -80,14 +93,13 @@ class TypingLearner(
      * Before the user's letter or backspace at [cursor]: the word there is being typed or changed, and a letter goes
      * in typed in the keyboard's language.
      */
-    fun beforeEdit(cursor: Int) {
+    fun beforeEdit(cursor: Int, selectionEnd: Int = cursor) {
         val current = editing
         if (current == null || cursor !in current.start..current.start + current.word.length) {
             val before = field.textBeforeCursor(TEXT_AROUND) ?: ""
             val after = field.textAfterCursor(TEXT_AROUND) ?: ""
             if (current?.appCompleted(cursor, before) == true) editing = null else finishWord()
-            val head = currentWord(before)
-            editing = editingFrom(trail.last, cursor - head.length, head + wordRest(after), before, after)
+            editing = recentGlide.editingAt(cursor, selectionEnd, before, after)
         }
         editing?.typedIn = language()
     }
@@ -105,7 +117,7 @@ class TypingLearner(
                 if (word.isEmpty()) current.erased = true
                 // A suggestion chosen last and erased whole is taken back at once: typed again, the word is learned
                 // anew, and a word typed in its place learned as the word there.
-                val choice = current.correcting?.takeIf { current.erased && it.chose }
+                val choice = current.erasedChoice
                 if (choice != null) {
                     teacher.unlearn(choice.use)
                     current.correcting = null
@@ -142,13 +154,13 @@ class TypingLearner(
      * it is the word as typed, which the user keeps on purpose. The letters it puts in are of the keyboard's language,
      * as the suggestions are.
      */
-    fun chose(word: String, cursor: Int, kept: Boolean = false) {
+    fun chose(word: String, cursor: Int, kept: Boolean = false, selectionEnd: Int = cursor) {
         val before = field.textBeforeCursor(TEXT_AROUND) ?: ""
         // With no word being changed, the choice goes after a space, or in place of the word the cursor came back to
         // the end of, as after erasing the space after it.
         val current = editing ?: run {
-            val head = currentWord(before)
-            editingFrom(trail.last, cursor - head.length, head, before, field.textAfterCursor(TEXT_AROUND) ?: "")
+            val after = field.textAfterCursor(TEXT_AROUND) ?: ""
+            recentGlide.editingForChoice(cursor, selectionEnd, before, after)
         } ?: return
         // Right after a mark, the choice goes a space after it, as [pick] puts it.
         if (choiceNeedsSpace(before)) current.start++
@@ -177,17 +189,26 @@ class TypingLearner(
         val start = cursor + spaced.length - before.length - glued.length
         val current = joined ?: editingFrom(trail.last, start, glued, spaced, "") ?: return start
         current.change(glued + word, language())
-        finish(current, chose = true, glued = glued)
+        finish(current, chose = true, glued = glued, glided = true)
         return current.start
     }
 
     /**
-     * The user took back the word glided last, at [start], with nothing typed after it: erased it whole, or swapped
-     * [instead] in for it. The glided word is unlearned, and [instead] learned in its place as chosen, on the start
-     * of the word the glide went on, if any. Nothing changes when the words learned do not end with the glided one.
+     * The user took back a glided word at [start]: erased it whole, or swapped [instead] in for it with the cursor
+     * at [cursor]. When the glided word is still the last learned word (or the one right before a mark just erased),
+     * it is unlearned and [instead] learned in its place; after a mark and later words, [instead] is learned at
+     * [cursor] as a new choice.
      */
-    fun tookBackGlide(start: Int, instead: String?) {
-        val glide = trail.takeLastChoice { it.start == start } ?: return
+    fun tookBackGlide(start: Int, instead: String?, cursor: Int = start) {
+        val glide = trail.takeLastChoice { it.start == start }
+            ?: beforeMark?.takeIf { it.chose && it.start == start }?.also { beforeMark = null }
+        if (glide == null) {
+            val head = currentWord(field.textBeforeCursor(TEXT_AROUND) ?: "")
+            if (instead != null && head.isNotEmpty() && cursor == start + head.length) chose(instead, cursor)
+            return
+        }
+        val text = instead?.let { glide.glued + it }
+        if (recentGlide.takeBackLast(glide, text) { text?.let { teacher.swappedGlide(glide, it) } }) return
         teacher.unlearn(glide.use)
         if (instead != null) {
             val place = WordPlace(glide.use.context, glide.use.beganField, next = null)
@@ -218,13 +239,14 @@ class TypingLearner(
      * and a word typed there next is followed anew.
      */
     fun beforeSelecting() {
-        editing = null
+        if (editing?.glideCorrection != null) finishWord() else editing = null
     }
 
     /** The user left the field: the word being typed is done, and no word here can be corrected anymore. */
     fun finishField() {
         finishWord()
         trail.clear()
+        recentGlide.clear()
     }
 
     /** The word being typed is done as it last was. */
@@ -244,14 +266,19 @@ class TypingLearner(
      * A word put back in place of autocorrect's and ended as it was is kept too. The word is learned in the language
      * its letters were typed in; typed in two, it is learned in none, and only the correction is taken back.
      */
-    private fun finish(current: Editing, kept: Boolean = false, chose: Boolean = false, glued: String = "") {
-        // A hyphen or an apostrophe left at the end, as of "топ-" before a digit, is no part of the word, and a
-        // number's ending is no word.
-        val done = current.word.trimEnd('-', '\'').takeIf { it.any(Char::isLetter) && !current.isNumberEnding(it) }
+    private fun finish(
+        current: Editing,
+        kept: Boolean = false,
+        chose: Boolean = false,
+        glued: String = "",
+        glided: Boolean = false,
+    ) {
+        val done = current.finishedWord?.takeUnless { glided && current.isNumberEnding(it) }
         val language = current.language
         val same = done.equals(current.original, ignoreCase = true)
         val keep = kept || same && current.reverted
         if (same && !current.erased && !keep) return
+        if (recentGlide.finishCorrection(current, done, keep, chose, teacher)) return
         // Erased, the word is gone and takes nothing back.
         val correction = current.correcting?.use?.takeUnless { same && !keep }?.takeIf { done != null }
         correction?.let(teacher::unlearn)
@@ -259,24 +286,82 @@ class TypingLearner(
             // Typed in two languages, the word is no word of either, and with no letter typed now, of none known.
             // Either way, or erased, the word before it is the last again.
             current.correcting?.let(trail::remove)
-            return
+        } else {
+            val learnedKept = keep || correction?.kept == true
+            val use = teacher.learnFinished(current, done, language, learnedKept)
+            if (use != null) {
+                val placed = Placed(current.start, use, chose, glued, text = done)
+                trail.place(placed)
+                if (glided) recentGlide.record(placed, current.place.context)
+            }
         }
-        current.pairedAfter(done)?.let { teacher.learnNext(it, current.place.context + done, language) }
-        val learnedKept = keep || correction?.kept == true
-        val use = teacher.learn(done, current.place.context, language, learnedKept, current.place.beganField)
-        if (use != null) trail.place(Placed(current.start, use, chose, glued))
+    }
+
+}
+
+private fun Teacher.learnFinished(current: Editing, done: String, language: Language, kept: Boolean): LearnedUse? {
+    if (current.isNumberEnding(done)) {
+        return current.place.numberKind?.let { learnNumberEnding(done, it, language) }
+    }
+    current.pairedAfter(done)?.let { learnNext(it, current.place.context + done, language) }
+    return learn(done, current.place.context, language, kept, current.place.beganField)
+}
+
+private fun RecentGlidePhrase.editingForChoice(
+    cursor: Int,
+    end: Int,
+    before: CharSequence,
+    after: CharSequence,
+): Editing? {
+    val head = currentWord(before)
+    val recent = matching(before, after, cursor, end)
+    return if (recent != null && (end != cursor || recent.text == head)) {
+        editingAt(cursor, end, before, after)
+    } else {
+        editingFrom(lastPlaced, cursor - head.length, head, before, after)
+    }
+}
+
+private fun RecentGlidePhrase.editingAt(cursor: Int, end: Int, before: CharSequence, after: CharSequence): Editing? {
+    val head = currentWord(before)
+    val recent = matching(before, after, cursor, end)
+    val word = recent?.text ?: (head + wordRest(after))
+    return editingFrom(recent?.placed ?: lastPlaced, cursor - head.length, word, before, after)
+        ?.also { it.glideCorrection = recent }
+}
+
+private fun Teacher.swappedGlide(original: Placed, text: String): Placed? = with(original.use) {
+    learn(text, context, language, kept = false, beganField)?.let { original.copy(use = it, text = text) }
+}
+
+private fun RecentGlidePhrase.finishCorrection(
+    current: Editing,
+    done: String?,
+    kept: Boolean,
+    chose: Boolean,
+    teacher: Teacher,
+): Boolean {
+    val recent = current.glideCorrection ?: return false
+    val language = current.language
+    return correct(recent, current.word.length, done) {
+        if (done == null || language == null) null
+        else {
+            val use = teacher.learnFinished(current, done, language, kept)
+            use?.let { Placed(current.start, it, chose, text = done) }
+        }
     }
 }
 
 /**
  * Where a word sits in the text: the words of the sentence before it, the nearest last, whether it [beganField],
- * the word [next] after it, and whether a colon goes right before it, as one that asks a chat for an emote.
+ * the word [next] after it, whether a colon goes right before it, and the [numberKind] after a number and hyphen.
  */
 private class WordPlace(
     val context: List<String>,
     val beganField: Boolean,
     val next: String?,
     val afterColon: Boolean = false,
+    val numberKind: String? = null,
 )
 
 /**
@@ -297,6 +382,14 @@ private class Editing(
     private val revertedFrom: Language? = null,
 ) {
     var erased = false
+    var glideCorrection: RecentGlideWord? = null
+
+    val erasedChoice: Placed?
+        get() = correcting?.takeIf { erased && it.chose && glideCorrection == null }
+
+    /** A hyphen or an apostrophe left at the end, as of "топ-" before a digit, is no part of the word. */
+    val finishedWord: String?
+        get() = word.trimEnd('-', '\'').takeIf { it.any(Char::isLetter) }
 
     /** Whether the word was put back as typed in place of autocorrect's word. */
     val reverted: Boolean get() = revertedFrom != null
@@ -329,13 +422,10 @@ private class Editing(
         this.word = word
     }
 
-    /**
-     * The word after this one, to pair with [done], the word it ends up as, when it is a change of a word typed
-     * before, not of the word typed last; null otherwise.
-     */
     /** Whether [done], the word this one ends up as, is the ending of the number before it, as "го" of "2-го". */
     fun isNumberEnding(done: String): Boolean = place.context == listOf(AFTER_NUMBER) && isNumberEndingWord(done)
 
+    /** The word after this one, to pair with [done] when changing an earlier word. */
     fun pairedAfter(done: String): String? =
         place.next.takeIf { correcting == null && original.isNotEmpty() && !done.equals(original, ignoreCase = true) }
 
@@ -352,14 +442,13 @@ private class Editing(
  * The word from [start] that reads [word] now, between [before] and [after], the text around the cursor in it, as
  * it begins to change; a correction of [last], the word learned last, when it is that word in its place, or that
  * word with a hyphen glued on, as "слово-" goes on to "слово-то" (see [goesOn]). Right after a number and a hyphen
- * it comes after a number (see [wordContext]), unless it ends up as an ending, as "го" of "2-го", which is no word
- * to learn.
+ * it comes after a number (see [wordContext]), which may also give it an ending, as "го" of "2-го".
  */
 private fun editingFrom(last: Placed?, start: Int, word: String, before: CharSequence, after: CharSequence): Editing? {
-    val correcting = last?.takeIf { it.start == start && goesOn(word, it.use.spelling) }
+    val correcting = last?.takeIf { it.start == start && (goesOn(word, it.text) || goesOn(word, it.use.spelling)) }
     val context = wordContext(before, LONGEST_CONTEXT)
     val afterColon = before.dropLast(currentWord(before).length).lastOrNull() == ':'
-    val place = WordPlace(context, beginsField(before, start), nextWord(after), afterColon)
+    val place = WordPlace(context, beginsField(before, start), nextWord(after), afterColon, numberKindBefore(before))
     return Editing(start, word, place, original = word, correcting)
 }
 

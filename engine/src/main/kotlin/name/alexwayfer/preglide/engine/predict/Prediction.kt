@@ -37,22 +37,25 @@ const val LIKELIEST_WORDS = 100
 
 /** What [prediction] gives for one context: the [probabilities] of its tokens coming next. */
 class NextTokens(val prediction: Prediction, val probabilities: FloatArray) {
+    /** Ranked on the prediction worker, without boxing every word ID in the vocabulary. */
+    internal val ranked = rankByProbability(prediction.searchOrder, probabilities)
+
     /**
      * The ids of the [LIKELIEST_WORDS] words likeliest to come next, the likeliest first, found once for the
      * context: each letter of the word typed in it looks at them again.
      */
-    val likeliest: List<Int> by lazy {
-        val best = ArrayList<Int>(LIKELIEST_WORDS + 1)
-        for (id in prediction.searchOrder) {
-            var position = best.size
-            while (position > 0 && probabilities[best[position - 1]] < probabilities[id]) position--
-            if (position < LIKELIEST_WORDS) {
-                best.add(position, id)
-                if (best.size > LIKELIEST_WORDS) best.removeAt(best.lastIndex)
-            }
-        }
-        best
+    val likeliest: List<Int> = ranked.take(LIKELIEST_WORDS)
+}
+
+private fun rankByProbability(searchOrder: IntArray, probabilities: FloatArray): IntArray {
+    // A nonnegative float's bits increase with its value. Sort by descending probability in the high
+    // half and ascending dictionary position in the low half, which settles ties as the prefix search does.
+    val keys = LongArray(searchOrder.size) { position ->
+        val descendingProbability = -probabilities[searchOrder[position]].toBits().toLong()
+        (descendingProbability shl Int.SIZE_BITS) or position.toLong()
     }
+    keys.sort()
+    return IntArray(keys.size) { index -> searchOrder[keys[index].toInt()] }
 }
 
 /**

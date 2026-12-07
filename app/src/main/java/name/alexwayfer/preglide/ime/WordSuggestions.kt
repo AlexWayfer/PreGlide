@@ -1,5 +1,6 @@
 package name.alexwayfer.preglide.ime
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +103,7 @@ class WordSuggestions(
     private var emails: PersonalWords? = null
     private var emailsLoading = false
 
-    /** What the keyboard logs of typing: what it did, never the text. */
+    /** Typing reports and the local debug trace. */
     val log = TypingLog(field, lines.line, lines.summary)
 
     /** The space the keyboard puts after a chosen word; the keyboard types marks and backspaces through it. */
@@ -118,7 +119,7 @@ class WordSuggestions(
     val taps = TapTrail()
 
     /** What autocorrect changes, and undoes on a backspace right after. */
-    val corrections = Corrections(field, ownSpace) { choose(it, spaceTyped = true) }
+    val corrections = Corrections(field, ownSpace, trace = log::autocorrected) { choose(it, spaceTyped = true) }
 
     /** The word the cursor was put right before, which a word typed in front of it leaves in place. */
     val wordAhead = WordAhead(field)
@@ -134,7 +135,8 @@ class WordSuggestions(
         field,
         ownSpace,
         model = { if (available()) models[keyboard.language] else null },
-        next = ::nextFor,
+        prediction = prediction,
+        keys = scope.coroutineContext.minusKey(Job),
     )
 
     init {
@@ -171,7 +173,7 @@ class WordSuggestions(
      * Suggests anew: after an edit, a cursor move, a shift or a language change. [cursorIsPoint] is false for a
      * selection, which is not a word being typed. An email field gets the addresses the user typed before.
      */
-    fun update(cursorIsPoint: Boolean = this.cursorIsPoint) {
+    fun update(cursorIsPoint: Boolean = this.cursorIsPoint): Unit = log.timeSuggestions {
         this.cursorIsPoint = cursorIsPoint
         keyboard.fieldStart = false
         // A mark or a backspace takes the place of a selection, not of the space.
@@ -180,7 +182,7 @@ class WordSuggestions(
             choiceSpace.forget()
             periodSpace.forget()
         }
-        if (showOffered(cursorIsPoint)) return
+        if (showOffered(cursorIsPoint)) return@timeSuggestions
         val model = if (available()) models.loadedOrLoading(keyboard.language) else null
         // Locked, nothing loads, and there is nothing to wait for.
         keyboard.loading = available() && model == null
@@ -190,19 +192,22 @@ class WordSuggestions(
         val afterGlide = glides.nextWords.due()
         val text = textToSuggestFor(textBeforeCursor, suggests, afterGlide)
         // A prediction on its way leaves the strip as it is for the moment it takes; it suggests anew when done.
-        val suggested = suggestedFor(text, model, field.isEmpty(suggests)) ?: return
+        val suggested = suggestedFor(text, model, field.isEmpty(suggests)) ?: return@timeSuggestions
         if (!glides.nextWords.shown(suggested.words)) {
             // With no next words to offer after the glide, the strip offers its own words instead.
             showOffered(cursorIsPoint)
         } else {
             val typed = currentWord(text)
-            val typedWord = model?.let { loaded -> typedToKeep(text)?.let { preferredSpelling(it, loaded) } }
+            val after = field.textAfterCursor(WORD_AFTER_CURSOR) ?: ""
+            val typedWord = model?.let { loaded ->
+                typedToKeep(text, after, wordAhead.word)?.let { preferredSpelling(it, loaded) }
+            }
             keyboard.typedWord = typedWord
             keyboard.typedWordRemovable = typedWordRemovable(typedWord, model)
             keyboard.glidedWord = null
             keyboard.correction = suggested.correction
             keyboard.fieldStart = suggested.fieldStart
-            keyboard.stripEmoji = emojiForStrip(text, charAfterCursor, keyboard.emoji)
+            keyboard.stripEmoji = emojiForStrip(text, after, keyboard.emoji)
             // With no letter typed yet, the shift key decides the case of the next word.
             keyboard.suggestions = if (typed.isEmpty()) {
                 val shift = shiftForNextWord(keyboard.shift, text, field.inputType)
@@ -235,7 +240,7 @@ class WordSuggestions(
         return if (text != null && model != null) suggestedFor(text, model)?.correction else null
     }
 
-    fun clear() {
+    fun clear(keepOwnSpace: Boolean = false) {
         keyboard.suggestions = emptyList()
         keyboard.fieldStart = false
         keyboard.typedWord = null
@@ -244,7 +249,7 @@ class WordSuggestions(
         keyboard.glidedWord = null
         keyboard.correction = null
         keyboard.stripEmoji = emptyList()
-        ownSpace.forget()
+        if (!keepOwnSpace) ownSpace.forget()
         periodSpace.forget()
         taps.clear()
         corrections.clear()

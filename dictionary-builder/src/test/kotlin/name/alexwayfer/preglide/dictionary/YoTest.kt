@@ -23,13 +23,16 @@ class YoTest {
             listOf("", "ам", "ами", "ах").map { yo["колес$it"] },
         )
         assertEquals("приозёрска", yo["приозерска"])
-        assertEquals(11, yo.size)
+        assertEquals("объём", yo["объем"])
+        assertEquals(12, yo.size)
     }
 
     @Test
     fun `yo goes where the list has it, in the case of each letter`() {
         assertEquals("ещё", withYo("еще", yo))
         assertEquals("ЕЩЁ", withYo("ЕЩЕ", yo))
+        assertEquals("ещё", withYo("ёще", yo))
+        assertEquals("Ещё", withYo("Ёще", yo))
         assertEquals("Королёва", withYo("Королева", yo))
         assertEquals("колёсами", withYo("колёсами", yo))
     }

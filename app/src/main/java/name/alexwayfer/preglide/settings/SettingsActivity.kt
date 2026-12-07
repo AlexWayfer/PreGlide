@@ -44,10 +44,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import name.alexwayfer.preglide.BuildConfig
 import name.alexwayfer.preglide.PreGlideApplication
 import name.alexwayfer.preglide.R
 import name.alexwayfer.preglide.diagnostics.AppLog
-import name.alexwayfer.preglide.diagnostics.diagnosticReportIntent
 import name.alexwayfer.preglide.sync.otherDeviceNames
 import name.alexwayfer.preglide.ui.theme.PreGlideTheme
 import name.alexwayfer.preglide.ui.theme.isPreGlideDark
@@ -205,6 +205,11 @@ private fun Pages(navigation: NavHostController) {
         }
         wordPages(app, open, back)
         helpPages(app.settings, open, back)
+        composable(SettingsPage.Diagnostics.name) {
+            DiagnosticsPage(onBack = { back(SettingsPage.Diagnostics) }) {
+                if (BuildConfig.LOCAL_TRACING) GlideExportEntry()
+            }
+        }
         composable(SettingsPage.Updates.name) {
             UpdatesPage(onBack = { back(SettingsPage.Updates) }, onAccess = { open(SettingsPage.Sync) })
         }
@@ -256,7 +261,6 @@ private fun LearnedWordsEntry(onOpen: (SettingsPage) -> Unit) {
  */
 @Composable
 private fun MainPage(onOpen: (SettingsPage) -> Unit) {
-    val context = LocalContext.current
     val status = rememberKeyboardStatus()
 
     TryScaffold { padding ->
@@ -306,12 +310,7 @@ private fun MainPage(onOpen: (SettingsPage) -> Unit) {
                     stringResource(R.string.settings_help_hint),
                     { onOpen(SettingsPage.Help) },
                 )
-                // With the whole log: for a problem the app did not notice itself.
-                ActionEntry(
-                    R.drawable.ic_bug_report,
-                    stringResource(R.string.diagnostics_send),
-                    stringResource(R.string.diagnostics_send_hint),
-                ) { context.startActivity(diagnosticReportIntent(context, withAppLog = true)) }
+                DiagnosticsMenuEntry(onOpen)
             }
         }
     }

@@ -11,17 +11,18 @@ class WordsTest {
         for (text in listOf("ьфй", "ЬЭ", "ъб", "ЪБ")) {
             assertFalse(text, keeps(Word(text, 1), Corpus.Russian))
         }
-        for (text in listOf("объект", "пьёт", "Ын", "э-э")) {
+        for (text in listOf("объект", "пьёт", "Ын", "кое-что")) {
             assertTrue(text, keeps(Word(text, 1), Corpus.Russian))
         }
     }
 
     @Test
     fun rejectsConfirmedEncodingGarbageButKeepsNamesAndAbbreviations() {
-        for (text in listOf("БПЕЛЪ", "ГДЕЯЭ", "ДЕКЮРЭ", "декюрэ", "еЯКХ", "ЯЙНКЭЙН")) {
+        val garbage = listOf("БПЕЛЪ", "ГДЕЯЭ", "ДЕКЮРЭ", "декюрэ", "еЯКХ", "ЯЙНКЭЙН", "рЬщ", "В-вы", "нееет", "обьем")
+        for (text in garbage) {
             assertFalse(text, keeps(Word(text, 1), Corpus.Russian))
         }
-        for (text in listOf("бдсм", "ВДНХ", "ВГТРК", "ЛПНП", "МБОУ", "Бунд", "Гюн", "Ын", "э-э")) {
+        for (text in listOf("бдсм", "ВДНХ", "ВГТРК", "ЛПНП", "МБОУ", "Бунд", "Гюн", "Ын", "кое-что")) {
             assertTrue(text, keeps(Word(text, 1), Corpus.Russian))
         }
     }
@@ -110,6 +111,24 @@ class WordsTest {
     }
 
     @Test
+    fun attestedReflexivesOfKeptIrovatVerbsAreKeptBelowTheFloor() {
+        val spelling = SpellingDictionary("https://example.com/ru.aff", "https://example.com/ru.dic", floor = 50)
+        val corpus = Corpus.Russian.copy(size = 1, spelling = spelling)
+        val forms = listOf(
+            Form("разблокировать", 800),
+            Form("разблокировалось", 4),
+            Form("пировалось", 4),
+            Form("нахваливала", 49),
+        )
+        val spelled = setOf("разблокировать", "разблокирует", "пировать", "пирует", "нахваливала")
+
+        assertEquals(
+            listOf(Word("разблокировать", 800), Word("разблокировалось", 4)),
+            dictionary(forms, corpus, spelled),
+        )
+    }
+
+    @Test
     fun `blending weighs each text by its share, whatever its size`() {
         val web = Counts(listOf(Form("приводит", 60, 50), Form("привет", 40, 30)), total = 100)
         val subtitles = Counts(listOf(Form("привет", 9), Form("Привет", 1)), total = 10)
@@ -155,6 +174,9 @@ class WordsTest {
         val words = listOf(Word("привет", 100), Word("всё", 50), Word("Мир", 20), Word("все", 5))
 
         // "всё" and "все" are one to a search: they keep their order, the more frequent first.
-        assertEquals("всё\t50\nвсе\t5\nМир\t20\nпривет\t100\n", dictionaryText(words))
+        assertEquals(
+            listOf("всё\t50", "все\t5", "Мир\t20", "привет\t100").joinToString("\n", postfix = "\n"),
+            dictionaryText(words),
+        )
     }
 }

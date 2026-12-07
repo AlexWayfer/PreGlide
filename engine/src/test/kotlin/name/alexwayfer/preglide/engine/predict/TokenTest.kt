@@ -42,7 +42,7 @@ class TokenTest {
     fun `a repeated mark and blank lines count once`() {
         assertEquals(
             listOf(Token.Word("ну"), Token.Mark('.'), Token.LineBreak, Token.Word("да"), Token.Mark('!')),
-            tokens("ну...\r\n\r\n\nда!!!"),
+            tokens("ну..." + "\r\n".repeat(2) + "\nда!!!"),
         )
     }
 

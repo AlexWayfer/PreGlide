@@ -47,7 +47,7 @@ class YoFrequenciesTest {
 
     @Test
     fun usagesReadBothSpellingsAndTheirCounts() {
-        assertEquals(usage, yoUsages(sequenceOf("колеса\tколёса\t294\t441")))
+        assertEquals(usage, yoUsages(sequenceOf(listOf("колеса", "колёса", 294, 441).joinToString("\t"))))
         assertEquals(emptyList<YoUsage>(), yoUsages(emptySequence()))
     }
 
@@ -66,12 +66,12 @@ class YoFrequenciesTest {
         val uses = checkNotNull(javaClass.getResourceAsStream("/yo-uses.tsv"))
             .bufferedReader().useLines(::yoUsages)
 
-        assertEquals(62, uses.size)
+        assertEquals(61, uses.size)
         assertEquals(uses.size, uses.map { it.plain }.distinct().size)
         assertEquals(usage.single(), uses.single { it.plain == "колеса" })
         assertEquals(listOf(Word("колёса", 12_171), Word("колеса", 9080)), rebalanceYo(wheels))
         val unchanged = listOf(Word("берег", 100), Word("берёг", 1))
         assertEquals(unchanged, rebalanceYo(unchanged))
-        assertTrue(uses.none { it.yo == "ищёт" || it.yo == "тяжёло" })
+        assertTrue(uses.none { it.yo == "ищёт" || it.yo == "тяжёло" || it.plain == "объем" })
     }
 }

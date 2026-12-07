@@ -24,7 +24,7 @@ interface Backspace {
 }
 
 /** Up to some chars [before] the selection, which runs from [start] to [end] in the field's whole text. */
-data class FieldSelection(val before: CharSequence, val start: Int, val end: Int)
+data class FieldSelection(val before: CharSequence, val start: Int, val end: Int, val selected: CharSequence? = null)
 
 /** What [WordErasing] reads and changes in the field. */
 interface WordField {
@@ -37,20 +37,20 @@ interface WordField {
     /** Selects from [start] to [end] in the field's whole text. */
     fun select(start: Int, end: Int)
 
-    /** Erases the selection. */
-    fun eraseSelection()
+    /** Erases the selection, returning whether the field accepted the change. */
+    fun eraseSelection(): Boolean
 }
 
 /**
  * Backspace in [field]: a swipe from it selects the words before the cursor, or before the selection there was,
  * one at a time, and erases them as the finger lifts. [beforeSelecting] runs as the first word is selected,
- * [afterErasing] once they are erased, told whether the first of them began with a capital (see
- * [erasesWordCapital]), and [afterSelecting] as a swipe that selected ends, erased or not.
+ * [afterErasing] once they are erased, with the original selection and the start of the erased range,
+ * and [afterSelecting] as a swipe that selected ends, erased or not.
  */
 class WordErasing(
     private val field: WordField,
     private val beforeSelecting: () -> Unit,
-    private val afterErasing: (capital: Boolean) -> Unit,
+    private val afterErasing: (FieldSelection, Int) -> Unit,
     private val afterSelecting: () -> Unit = {},
 ) : Backspace {
     /** Where the selection was as the swipe started; null with no swipe on, or in a field that cannot tell. */
@@ -98,15 +98,20 @@ class WordErasing(
         when {
             // Coming back to none put the selection back already.
             words == 0 -> Unit
-            lifted -> {
-                field.eraseSelection()
-                afterErasing(erasesWordCapital(around.before, steps[words - 1]))
-            }
+            lifted -> erase(around, words)
             else -> field.select(around.start, around.end)
         }
         if (selecting) {
             selecting = false
             afterSelecting()
+        }
+    }
+
+    private fun erase(around: FieldSelection, words: Int) {
+        if (field.eraseSelection()) {
+            afterErasing(around, selectionStart(around, words))
+        } else {
+            field.select(around.start, around.end)
         }
     }
 }

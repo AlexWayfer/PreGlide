@@ -10,6 +10,9 @@ import name.alexwayfer.preglide.engine.edit.wordsSwiped
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_INTERVAL_MS = 50L
 
+/** The distance to the first word of a backspace swipe, in widths of the backspace key. */
+private const val BACKSPACE_SWIPE_START = 0.5f
+
 /** How far a swipe from backspace goes for each word after the first, which it selects as it starts. */
 private val WORD_STEP = 32.dp
 
@@ -24,7 +27,8 @@ internal suspend fun AwaitPointerEventScope.handleBackspace(
     delete: () -> Unit,
     backspace: Backspace,
 ) {
-    val press = withTimeoutOrNull(REPEAT_DELAY_MS) { awaitTapOrGlide(down, glideDistance(size.width)) } ?: Press.Hold
+    val first = size.width * BACKSPACE_SWIPE_START
+    val press = withTimeoutOrNull(REPEAT_DELAY_MS) { awaitTapOrGlide(down, first) } ?: Press.Hold
     when (press) {
         Press.Tap -> delete()
         Press.Cancelled -> Unit
@@ -33,7 +37,7 @@ internal suspend fun AwaitPointerEventScope.handleBackspace(
             if (backspace.canDelete()) haptics.tick()
             delete()
         }
-        Press.Glide -> swipeWords(down, haptics, backspace)
+        Press.Glide -> swipeWords(down, haptics, backspace, first)
     }
 }
 
@@ -46,9 +50,9 @@ private suspend fun AwaitPointerEventScope.swipeWords(
     down: PointerInputChange,
     haptics: KeyHaptics,
     backspace: Backspace,
+    first: Float,
 ) {
     val words = backspace.startSwipe()
-    val first = glideDistance(size.width)
     val step = WORD_STEP.toPx()
     var selected = 0
     var lifted = false

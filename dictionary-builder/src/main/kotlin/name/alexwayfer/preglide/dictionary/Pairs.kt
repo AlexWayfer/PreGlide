@@ -61,5 +61,7 @@ fun nextWords(
  */
 fun nextWordsText(next: List<NextWord>, words: List<Word>): String {
     val lineOf = searchOrder(words).withIndex().associate { (line, word) -> word.spelling to line }
-    return next.joinToString("") { "${it.previous}\t${lineOf.getValue(it.next)}\t${it.frequency}\n" }
+    return next.joinToString("") {
+        listOf(it.previous, lineOf.getValue(it.next), it.frequency).joinToString("\t", postfix = "\n")
+    }
 }

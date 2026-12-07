@@ -9,14 +9,16 @@ class WordEditStorageTest {
     private val first = "000000000000000a0000000000000001"
     private val second = "00000000000000140000000000000001"
 
+    private fun tsv(vararg fields: Any): String = fields.joinToString("\t")
+
     @Test
     fun aSnapshotUsesChainedEditsForWordsFieldStartsAndContexts() {
         val rows = listOf(
-            "w\told\t4\t1", EDIT_BASE,
-            "e\t$second\tnew\tlatest\t0", "e\t$first\told\tnew\t0",
-            "h\t$first\t\told\t4\t1\t1", "hs\t$first\told\t1\t1\t0",
-            "h\t$first\tmy old\tname\t1\t2\t0",
-            "bn\tmy latest\tname\t1\t30",
+            tsv("w", "old", 4, 1), EDIT_BASE,
+            tsv("e", second, "new", "latest", 0), tsv("e", first, "old", "new", 0),
+            tsv("h", first, "", "old", 4, 1, 1), tsv("hs", first, "old", 1, 1, 0),
+            tsv("h", first, "my old", "name", 1, 2, 0),
+            tsv("bn", "my latest", "name", 1, 30),
         )
         val words = PersonalWords.read(rows.asSequence())
         val context = listOf("my", "latest")
@@ -31,9 +33,9 @@ class WordEditStorageTest {
     @Test
     fun editsKeepYoDistinctAndIgnoreMalformedCommands() {
         val words = PersonalWords.read(sequenceOf(
-            EDIT_BASE, "e\t$first\tвсе\tВсё\t0", "e\t$second\tВсё\tдва слова\t0",
-            "e\tbad\tВсё\tлишнее\t0", "e\t$second\tВсё\tлишнее\t2",
-            "h\t$first\t\tвсе\t3\t1", "h\t$first\t\tвсё\t1\t2", "h\t$first",
+            EDIT_BASE, tsv("e", first, "все", "Всё", 0), tsv("e", second, "Всё", "два слова", 0),
+            tsv("e", "bad", "Всё", "лишнее", 0), tsv("e", second, "Всё", "лишнее", 2),
+            tsv("h", first, "", "все", 3, 1), tsv("h", first, "", "всё", 1, 2), "h\t$first",
         ))
         assertNull(words.learned("все"))
         assertEquals(Learned("Всё", 4, 2), words.learned("всё"))

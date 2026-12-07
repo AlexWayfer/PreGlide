@@ -25,8 +25,8 @@ class QuotesTest {
 
     @Test
     fun manyQuotationsInALineOpenAndCloseInTurn() {
-        assertFalse(quoteIsOpen('"', "\"раз\" и \"два\" и"))
-        assertTrue(quoteIsOpen('"', "\"раз\" и \"два\" и \"три"))
+        assertFalse(quoteIsOpen('"', """"раз" и "два" и"""))
+        assertTrue(quoteIsOpen('"', """"раз" и "два" и "три"""))
     }
 
     @Test

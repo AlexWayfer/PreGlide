@@ -85,7 +85,9 @@ fun predictedScores(
     val preferCapital = input.preferCapital
     val mix = NextMix(model, next, context)
     val wanted = limit + model.personal.removedCount
-    val fromModel = likeliestWords(next, typed, wanted) { preferCapital && hasWordCapital(it, model.personal) }
+    val preferred: ((String) -> Boolean)? =
+        if (preferCapital) { word -> hasWordCapital(word, model.personal) } else null
+    val fromModel = likeliestWords(next, typed, wanted, preferred)
         .map { (id, probability) ->
             Scored(next.prediction.spellings[id], perBillion(probability * mix.modelShare))
         }

@@ -67,9 +67,14 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
     override val lifecycle: Lifecycle
         field = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
-    private val keyboard = KeyboardState()
+    private val keyboard = if (BuildConfig.LOCAL_TRACING) {
+        KeyboardState(shiftLog = { if (!waitingForUnlock) glideSlips?.recordStage(it) })
+    } else {
+        KeyboardState()
+    }
     private val inputMethodManager by lazy { getSystemService(InputMethodManager::class.java) }
     private var languagesChecked = false
+    private var inputViewStarted = false
 
     private val field = object : SuggestionField {
         override val inputType: Int get() = currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
@@ -128,6 +133,12 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
             return (currentInputConnection?.getCursorCapsMode(inputType) ?: 0) != 0
         }
 
+        override fun selectedWordStartsWithCapital(): Boolean {
+            val selected = currentInputConnection?.takeIf { glidesIn(inputType) }?.getSelectedText(0)
+                ?.takeIf { it.firstOrNull()?.isUpperCase() == true } ?: return false
+            return hasSelectedWordCapital(selected, field.textBeforeCursor(2), field.textAfterCursor(2))
+        }
+
         override fun textBeforeDelete(): CharSequence? {
             val input = currentInputConnection ?: return null
             return input.takeIf { it.getSelectedText(0).isNullOrEmpty() }?.getTextBeforeCursor(2, 0)
@@ -142,7 +153,11 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
             val input = currentInputConnection ?: return null
             return surroundingSelection(input, length)
                 ?: input.getTextBeforeCursor(length, 0)
-                    ?.let { FieldSelection(it, session.selectionStart, session.selectionEnd) }
+                    ?.let { before ->
+                        val selected = if (session.selectionStart != session.selectionEnd) input.getSelectedText(0)
+                        else null
+                        FieldSelection(before, session.selectionStart, session.selectionEnd, selected)
+                    }
         }
 
         /**
@@ -154,17 +169,17 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
             return input.getSurroundingText(length, 0, 0)?.takeIf { it.offset >= 0 }?.let { around ->
                 val start = minOf(around.selectionStart, around.selectionEnd)
                 val end = maxOf(around.selectionStart, around.selectionEnd)
-                FieldSelection(around.text.subSequence(0, start), around.offset + start, around.offset + end)
+                val selected = around.text.subSequence(start, end).takeIf { it.isNotEmpty() }
+                FieldSelection(around.text.subSequence(0, start), around.offset + start, around.offset + end, selected)
             }
         }
 
         override fun select(start: Int, end: Int) {
+            learning.expectations.expectSelection(start, end)
             currentInputConnection?.setSelection(start, end)
         }
 
-        override fun eraseSelection() {
-            currentInputConnection?.commitText("", 1)
-        }
+        override fun eraseSelection(): Boolean = currentInputConnection?.commitText("", 1) == true
     }
 
     private val backspace by lazy {
@@ -225,6 +240,7 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         ).apply {
             policy = { app.settings.learning.policy.value }
             log = suggestions.log
+            glideReplacements = glideSlips?.let { GlideReplacementTrace(it::recordStage) }
         }
     }
 
@@ -243,11 +259,15 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         KeyTyping(keyboard, suggestions, learning, glideTyping, removal, output)
     }
     private val emojiChoice by lazy {
-        EmojiChoice(keyboard, field, suggestions, learning, glideTyping, afterTyping = typing::autoCapitalize)
+        EmojiChoice(keyboard, field, suggestions, learning, glideTyping) {
+            typing.autoCapitalize(source = "emojiPicked")
+        }
     }
 
     private val session: FieldSession by lazy {
-        FieldSession(keyboard, suggestions, learning, glideTyping, typing::autoCapitalize, lifecycle.coroutineScope)
+        FieldSession(
+            keyboard, suggestions, learning, glideTyping, typing::autoCapitalize, lifecycle.coroutineScope,
+        )
     }
 
     private val glideTyping: GlideTyping by lazy {
@@ -268,11 +288,13 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
                 strip = { app.settings.glide.strip.value },
             ),
             GlideHooks(
+                strokeRecorded = glideSlips?.let { it::recordStroke },
+                stageRecorded = glideSlips?.let { it::recordStage },
                 recorded = {
                     glideSlips?.record(it)
                     glideOutcomes.record(it)
                 },
-                afterGlide = { typing.autoCapitalize() },
+                afterGlide = { typing.autoCapitalize(source = "afterGlide") },
             ),
         )
     }
@@ -352,7 +374,7 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
 
                 override fun typeAfterWord(emoji: String) = emojiChoice.choose(emoji)
 
-                override fun backToKeys() = typing.autoCapitalize()
+                override fun backToKeys() = typing.autoCapitalize(source = "clipboardClosed")
             },
             emojiKey = { app.settings.layout.emojiKey.value },
         )
@@ -378,11 +400,9 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         )
     }
 
-    /** Watches for screenshots as the settings and the leave say; the leave may come while the keyboard runs. */
-    private fun watchScreenshots() {
-        val unlocked = getSystemService(UserManager::class.java).isUserUnlocked
-        screenshots.watch(unlocked && offersScreenshots(app.settings.screenshots.value, photoAccess(this)))
-    }
+    private val screenshotWatchAllowed: Boolean
+        get() = getSystemService(UserManager::class.java).isUserUnlocked &&
+            offersScreenshots(app.settings.screenshots.value, photoAccess(this))
 
     private val clipPaste by lazy {
         ClipPaste(
@@ -421,7 +441,9 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         savedStateRegistryController.performRestore(null)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         clipboard.start()
-        lifecycle.coroutineScope.launch { app.settings.screenshots.collect { watchScreenshots() } }
+        lifecycle.coroutineScope.launch {
+            app.settings.screenshots.collect { screenshots.watch(screenshotWatchAllowed) }
+        }
         // Android starts the chosen keyboard ahead of need, often right after the unlock: the dictionary loads then.
         // Before the first unlock it cannot load yet, and loads once the user unlocks.
         if (getSystemService(UserManager::class.java).isUserUnlocked) {
@@ -477,6 +499,8 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
                                 onSettings = { startActivity(settingsIntent(this@PreGlideInputMethodService)) },
                                 glides = glideTyping.takeIf { glides },
                                 space = space,
+                                glideThroughSpace = app.settings.glide.throughSpace.collectAsState().value,
+                                dimPreviousGlideWords = app.settings.glide.dimPreviousWords.collectAsState().value,
                             )
                         }
                     }
@@ -495,8 +519,14 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         keyCode == KeyEvent.KEYCODE_BACK && (clipboardActions.backUp() || emojiActions.backUp()) ||
             super.onKeyUp(keyCode, event)
 
+    override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        inputViewStarted = false
+        super.onStartInput(attribute, restarting)
+    }
+
     override fun onStartInputView(editorInfo: EditorInfo, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
+        if (restarting) glideTyping.drop()
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         enableAllLanguagesByDefault()
         inputMethodManager.currentInputMethodSubtype
@@ -505,9 +535,17 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
         keyboard.otherLanguages = languages.hasOther()
         keyboard.fieldContentTypes = editorInfo.contentMimeTypes?.toList().orEmpty()
         appColors.follow(editorInfo.packageName, app.settings.colors.fromApps.value)
-        session.start(editorInfo.inputType, editorInfo.initialSelStart, editorInfo.initialSelEnd)
+        val sameInput = inputViewStarted
+        val currentSelection = if (sameInput) words.selection(1) else null
+        session.start(
+            editorInfo.inputType,
+            currentSelection?.start ?: editorInfo.initialSelStart,
+            currentSelection?.end ?: editorInfo.initialSelEnd,
+            sameInput,
+        )
+        inputViewStarted = true
         clipboard.check()
-        watchScreenshots()
+        screenshots.watch(screenshotWatchAllowed)
         // Read ahead, so the emoji panel opens with its emoji and the recent ones in place.
         emojiData.load()
     }
@@ -531,7 +569,8 @@ class PreGlideInputMethodService : InputMethodService(), LifecycleOwner, SavedSt
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        session.finish()
+        session.finish(finishingInput)
+        if (finishingInput) inputViewStarted = false
         glideOutcomes.finish()
         keyboardHidden(app)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

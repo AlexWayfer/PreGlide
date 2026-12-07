@@ -109,8 +109,9 @@ fun dictionary(forms: List<Form>, corpus: Corpus, spelled: Set<String> = emptySe
         .filter { keeps(it, corpus) }
         .sortedWith(compareByDescending<Word> { it.occurrences }.thenBy { it.spelling })
     val floor = corpus.spelling?.floor ?: return words.take(corpus.size)
-    return words.take(corpus.size) +
+    val kept = words.take(corpus.size) +
         words.drop(corpus.size).takeWhile { it.occurrences >= floor }.filter { formKey(it.spelling) in spelled }
+    return kept + attestedIrovatReflexives(words, kept, spelled)
 }
 
 /** The share of all [total] word occurrences in the text that [words] cover. */

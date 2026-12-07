@@ -85,7 +85,7 @@ class GlideNextWordsTest {
         assertEquals("привет", keyboard.glidedWord)
 
         // The finger glides on: the words it shows are no glided word's.
-        bench.glideTyping.preview(glideThrough("как"))
+        bench.glideTyping.preview(listOf(glideThrough("как")))
         assertEquals(null, keyboard.glidedWord)
 
         bench.glide("привет")

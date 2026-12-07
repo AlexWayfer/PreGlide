@@ -17,6 +17,9 @@ class WordFormsTest {
         SFX A Y 2
         SFX A   0    а     [^аеиоуыэюя]
         SFX A   0    ы     [^аеиоуыэюя]
+
+        SFX I Y 1
+        SFX I   овать ует  овать
     """.trimIndent()
 
     private fun forms(vararg stems: String): Set<String> =
@@ -62,5 +65,17 @@ class WordFormsTest {
         assertThrows(IllegalArgumentException::class.java) {
             wordForms(sequenceOf("SFX A   0    а/B     ."), sequenceOf("1", "мир"))
         }
+    }
+
+    @Test
+    fun conjugatedIrovatVerbsAddProductiveReflexiveForms() {
+        val generated = forms("разблокировать/I", "кровать")
+
+        val expected = setOf(
+            "разблокировать", "разблокирует", "разблокироваться",
+            "разблокировался", "разблокировалась", "разблокировалось", "разблокировались",
+            "разблокируется", "разблокируются", "кровать",
+        )
+        assertEquals(expected, generated)
     }
 }

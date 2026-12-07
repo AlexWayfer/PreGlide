@@ -34,7 +34,10 @@ class TrainingDataBuildTest {
 
     private fun build(): TrainingDataBuild {
         Files.createDirectories(root.resolve("assets"))
-        Files.writeString(root.resolve("assets").resolve("ru.tsv"), "кот\t5\nмир\t30\nпривет\t10\n")
+        Files.writeString(
+            root.resolve("assets").resolve("ru.tsv"),
+            listOf("кот\t5", "мир\t30", "привет\t10").joinToString("\n", postfix = "\n"),
+        )
         val web = writeFineWeb(root.resolve("web.parquet"), listOf(Page("1", "Привет, мир!"), Page("2", "Кот")))
         return TrainingDataBuild(
             cache = root.resolve("cache"),
@@ -108,7 +111,7 @@ class TrainingDataBuildTest {
         build().run(corpus)
 
         assertTrue(reports.toString(), reports.any { it.startsWith("data_web.parquet tokens: step 2 of 2 in ") })
-        val written = Regex("data_web\\.parquet\\.tokens-\\w+\\.bin: 7 tokens, 14\\.29% unknown words")
+        val written = Regex("""data_web\.parquet\.tokens-\w+\.bin: 7 tokens, 14\.29% unknown words""")
         assertTrue(reports.toString(), reports.any { it.matches(written) })
         assertTrue(reports.last(), reports.last().startsWith("ru: training data built in "))
     }

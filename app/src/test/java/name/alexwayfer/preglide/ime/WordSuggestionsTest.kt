@@ -703,6 +703,45 @@ class WordSuggestionsTest {
     }
 
     @Test
+    fun theStripKeepsTheWholeWordAroundTheCursor() {
+        field.text = "Ну прив"
+        field.after = "ет всем"
+        suggestions.wordAhead.placed()
+
+        suggestions.update()
+
+        assertEquals("привет", keyboard.typedWord)
+        assertFalse(keyboard.suggestions.any { it.equals("привет", ignoreCase = true) })
+        assertEquals(SuggestionEdit(4, "привет", deleteAfter = 2), suggestions.choose(keyboard.typedWord!!))
+        assertEquals("Ну привет", field.text)
+        assertEquals(" всем", field.after)
+    }
+
+    @Test
+    fun theStripKeepsAnUnknownWordAroundTheCursor() {
+        field.text = "Фильтруя нерелевант"
+        field.after = "ные"
+
+        suggestions.update()
+
+        assertEquals("нерелевантные", keyboard.typedWord)
+    }
+
+    @Test
+    fun theStripKeepsTheWordBeingTypedBeforeAnExistingWord() {
+        field.text = "Ну "
+        field.after = "всем"
+        suggestions.wordAhead.placed()
+        suggestions.update()
+        assertEquals(null, keyboard.typedWord)
+
+        field.text = "Ну прив"
+        suggestions.update()
+
+        assertEquals("прив", keyboard.typedWord)
+    }
+
+    @Test
     fun noWordAsTypedIsShownAfterASpaceOrOnceCleared() {
         field.text = "Ну прив "
         suggestions.update()

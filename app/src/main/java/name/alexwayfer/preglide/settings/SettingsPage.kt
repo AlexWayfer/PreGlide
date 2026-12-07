@@ -18,6 +18,7 @@ enum class SettingsPage {
     Suggestions,
     Gestures,
     Help,
+    Diagnostics,
     GestureHelp,
     LearnedWords,
     Sync,
@@ -44,6 +45,7 @@ val SettingsPage.hasTryButton: Boolean
         -> true
         SettingsPage.Setup,
         SettingsPage.Help,
+        SettingsPage.Diagnostics,
         SettingsPage.LearnedWords,
         SettingsPage.Sync,
         SettingsPage.Premium,

@@ -1,14 +1,15 @@
 package name.alexwayfer.preglide.ime
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import name.alexwayfer.preglide.diagnostics.AppLog
 import name.alexwayfer.preglide.engine.glide.Glide
+import name.alexwayfer.preglide.engine.glide.GlideStrokeTrace
 import name.alexwayfer.preglide.engine.glide.GlidedWord
 import name.alexwayfer.preglide.engine.glide.glideIsSure
 import name.alexwayfer.preglide.engine.layout.KeyAction
+import name.alexwayfer.preglide.engine.layout.Language
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
@@ -25,24 +26,11 @@ internal fun glideReadLine(nanos: Long, length: Float): String {
 }
 
 /**
- * The words [glide], lifted, may mean, with what each was scored by, read with [reading], with how long it took
- * written to [log] (see [glideReadLine]).
- */
-private fun timedScores(reading: GlideReading, glide: Glide, log: (String) -> Unit): List<GlidedWord> {
-    val start = System.nanoTime()
-    val scores = reading.scores(glide)
-    log(glideReadLine(System.nanoTime() - start, glide.length))
-    return scores
-}
-
-/**
- * Glide typing at the keys: while the finger goes, the strip shows the words the glide may mean so far; once it
- * lifts, the word it likely meant is read, both in [contexts], off the thread the keys and the field run on, and
- * goes in through [suggestions] there, learned by [learning] as a chosen suggestion; then the [hooks] hear of it,
- * whether a word went in or not. What the user does meanwhile waits for it ([afterGlides]), so
- * the keys never stop for a read. Right after, a word from the strip swaps in for it, or goes after it where the
- * strip offers the next words, and a backspace may erase it whole (see [GlideOptions]); a swap or an erase [learning]
- * takes back.
+ * Glide typing at the keys: while the finger goes, the strip previews the stroke so far. Once
+ * the finger lifts, [contexts] reads the whole stroke off the keys' thread. Its words go into the field through
+ * [suggestions] there and are learned by [learning] as chosen suggestions. What the user does meanwhile waits
+ * for the stroke ([afterGlides]). Right after it, a word from the strip swaps in for the last word, or goes after
+ * it where the strip offers the next words. A backspace may erase the last word whole (see [GlideOptions]).
  */
 class GlideTyping(
     private val keyboard: KeyboardState,
@@ -53,6 +41,7 @@ class GlideTyping(
     private val hooks: GlideHooks = GlideHooks(),
 ) : GlideListener {
     private val glides get() = suggestions.glides
+    private val previews = GlidePreviews(keyboard, suggestions, contexts)
 
     /** How many glides typed a word since the keyboard started. */
     private var typedGlides = 0
@@ -60,81 +49,92 @@ class GlideTyping(
     /** The shift the glide that typed a word last typed it with. */
     private var typedShift = ShiftState.Off
 
-    /** The glide that typed a word last, as a swap or an erase of it is recorded; null before any. */
-    private var lastTyped: GlideSlip? = null
+    /** The glides typed in this field by where each word starts, for recording a later swap or erase. */
+    private val slips = LinkedHashMap<Int, GlideSlip>()
+
+    internal val bringsBackWords: Boolean get() = options.bringsBackWords()
 
     /** What waits for a lifted glide's word, the user's keys included (see [AfterGlides.whenRead]). */
     val afterGlides = AfterGlides()
 
-    /** What the glide under the finger is read with, gathered as it began; null while no finger glides. */
-    private var going: GlideReading? = null
-
-    /** The read of the glide so far, for the strip; one at a time, so a slow one is not queued behind. */
-    private var previewing: Job? = null
-
-    /** The words the strip shows for the glide under the finger so far, in their order; empty before any. */
-    private var previewed = emptyList<String>()
-
     /**
-     * Before the user's key with [action]: anything but a backspace or shift puts the glided word past swapping,
-     * while [GlideOptions.bringsBackWords] a space or a mark only till a backspace erases it (see
-     * [glideComesBackAfter]). Returns whether the key comes right after a glided word, which autocorrect leaves as it
-     * is.
+     * Before the user's key with [action]: typing puts the glided word past immediate swapping while keeping it for
+     * [GlideOptions.bringsBackWords] once deleting returns to its end, and Shift or page switches leave it in place.
+     * Returns whether the key comes right after a glided word, which autocorrect leaves as it is.
      */
     fun beforeKey(action: KeyAction): Boolean {
         val afterGlide = glides.last() != null
         when {
-            action == KeyAction.Backspace -> glides.backspacing()
-            action == KeyAction.Shift -> Unit
-            options.bringsBackWords() && glideComesBackAfter(action) -> glides.passOver()
+            action == KeyAction.Backspace -> glides.backspacing(options.bringsBackWords())
+            !glideComesBackAfter(action) -> Unit
+            options.bringsBackWords() -> glides.passOver()
             else -> glides.forget()
         }
         return afterGlide
     }
 
-    /**
-     * The finger glides on over the letters: the strip shows the words [glide], the way so far, may mean, the best
-     * in the middle, unless a read of an earlier way is still going.
-     */
-    override fun preview(glide: Glide) {
-        if (previewing?.isActive == true) return
-        val reading = currentReading() ?: return
-        previewing = contexts.scope.launch {
-            val words = withContext(contexts.preview) { reading.words(glide) }
-            // Words read for a glide that ended since are not worth showing.
-            if (going === reading) {
-                val next = glides.cased(words).take(STRIP_SLOTS)
-                keyboard.suggestions = steadyPreview(previewed, next).also { previewed = it }
-                // The words of a glide still going: none of them is in the text yet.
-                keyboard.glidedWord = null
-            }
-        }
+    override fun preview(stroke: List<Glide>) = previews.show(stroke)
+
+    override val tracesStrokes: Boolean get() = hooks.strokeRecorded != null
+
+    override fun cancelPreview() {
+        previews.cancel()
+        keyboard.glideWordShift = null
     }
 
     /**
-     * The finger glided over the letters: the word it likely meant is read, and goes in once it is. While a glide
-     * before it is still read, it waits (see [AfterGlides.whenRead]), and what it is read with is gathered once that
-     * word went in.
+     * The finger lifted after gliding: read and type the words along its [stroke]. If an earlier stroke is still
+     * being read, gather the reading after its words go in (see [AfterGlides.whenRead]).
      */
-    override fun glided(glide: Glide) {
+    override fun glided(stroke: List<Glide>, trace: GlideStrokeTrace?) {
+        val strokeId = trace?.let { hooks.strokeRecorded?.invoke(it, keyboard.language) }
         suggestions.periodSpace.forget()
         suggestions.choiceSpace.forget()
         keyboard.removing = null
-        val reading = if (afterGlides.reading) null else currentReading()
-        stopPreviews()
-        afterGlides.whenRead { read(glide, reading ?: glides.reading()) }
+        val reading = if (afterGlides.reading) null else previews.reading()
+        val shown = keyboard.glidePhrase
+        val shift = keyboard.glideWordShift
+        previews.stop()
+        afterGlides.whenRead {
+            val ready = reading ?: glides.reading()?.let(::GlidePhraseRead)
+            read(stroke, ready, shown, shift, strokeId)
+        }
     }
 
-    /** Reads [glide] with [reading] off the keys' thread, and types its word there once it is read. */
-    private fun read(glide: Glide, reading: GlideReading?) {
+    /** Reads every word of [stroke] off the keys' thread before typing any of them. */
+    private fun read(
+        stroke: List<Glide>,
+        reading: GlidePhraseRead?,
+        shown: StripContent.GlidePhrase?,
+        shift: GlideWordShift?,
+        strokeId: String?,
+    ) {
         if (reading == null) {
             // Nothing to read it with here: it types nothing.
+            hooks.stageRecorded?.invoke("finish stroke=$strokeId result=noReader")
+            previews.hide(shown)
+            keyboard.clearGlideWordShift(shift)
             hooks.afterGlide()
             return
         }
         val job = contexts.scope.launch {
-            val scores = withContext(contexts.read) { timedScores(reading, glide, hooks.log) }
-            type(scores, glide)
+            val result = withContext(contexts.read) { reading.read(stroke, hooks.log) }
+            val scores = result.wholeScores()
+            hooks.stageRecorded?.invoke("read stroke=$strokeId candidates=${result.scores().map { it.size }}")
+            previews.hide(shown)
+            suggestions.log.awaitStrip(StripTrigger.Glide)
+            if (scores.isEmpty()) {
+                // With no phrase typed, the strip suggests as it did before the glide.
+                suggestions.update()
+            } else {
+                learning.recentGlide.track(scores.size) {
+                    stroke.zip(scores).forEach { (glide, words) -> typeWord(words, glide, strokeId) }
+                }
+            }
+            val outcome = if (scores.isEmpty()) "noPhrase" else "sent"
+            hooks.stageRecorded?.invoke("finish stroke=$strokeId result=$outcome words=${scores.size}")
+            keyboard.clearGlideWordShift(shift)
+            hooks.afterGlide()
             afterGlides.done()
         }
         // A read that finished at once has typed its word already.
@@ -152,19 +152,20 @@ class GlideTyping(
             ?: return false
         if (word != glide.word) {
             learning.tookBackGlide(glide.start, word)
-            lastTyped?.let { hooks.recorded(it.swappedFor(word)) }
+            slips.remove(glide.start)?.let { hooks.recorded(it.swappedFor(word)) }
         }
         glides.swap(word)?.let(learning::expectEdit)
         return true
     }
 
     /**
-     * Before a word the user tapped in the strip goes in: right after a glide whose strip shows the next words, the
-     * glided word is done, a space typed after it as the space key types one, and the word goes after that space.
+     * Before a word the user tapped in the strip goes in: remembers or forgets any active glide, and right after a
+     * glide whose strip shows the next words, types a space after it first.
      */
     fun beforeNextWord() {
-        if (!glides.nextWords.showing()) return
-        glides.forget()
+        val afterNextWords = glides.nextWords.showing()
+        if (options.bringsBackWords()) glides.passOver() else glides.forget()
+        if (!afterNextWords) return
         learning.beforeTyping(' ')
         learning.expectEdit(suggestions.ownSpace.type(' '))
     }
@@ -172,13 +173,14 @@ class GlideTyping(
     /**
      * A backspace: right after a glide, while [GlideOptions.erasesWord], its word goes whole, but not once a
      * backspace brought it back (see [Glided.broughtBack]). Returns the shift the word was typed with, for a glide
-     * made again (see [shiftAfterGlideErased]), or null when no word went.
+     * made again if it used manual Shift, or null when no word went.
      */
     fun erase(): ShiftState? {
         val glide = (if (options.erasesWord()) glides.last() else null)?.takeUnless { it.broughtBack } ?: return null
         learning.tookBackGlide(glide.start, instead = null)
-        lastTyped?.let { hooks.recorded(it.erased()) }
-        glides.erase()?.let(learning::expectEdit)
+        val slip = slips.remove(glide.start)
+        slip?.let { hooks.recorded(it.erased()) }
+        glides.erase()?.let { learning.erasedGlide(it, slip) }
         return typedShift
     }
 
@@ -188,59 +190,63 @@ class GlideTyping(
      */
     fun drop() {
         afterGlides.drop()
-        stopPreviews()
-    }
-
-    /**
-     * What the glide under the finger is read with: gathered as it began, or gathered again while the prediction for
-     * the text before it was still on its way then, so a glide begun right after a word still reads with it. Null
-     * where the field gets no glides or the model loads.
-     */
-    private fun currentReading(): GlideReading? {
-        val known = going
-        if (known != null && !known.contextComing) return known
-        return (glides.reading() ?: known).also { going = it }
-    }
-
-    /** No finger glides anymore: what the strip was shown for it is done with. */
-    private fun stopPreviews() {
-        going = null
-        previewing?.cancel()
-        previewing = null
-        previewed = emptyList()
+        previews.stop()
+        slips.clear()
+        keyboard.glidePhrase = null
+        keyboard.glideWordShift = null
     }
 
     /**
      * Types the first of the words in [scores], read from [glide], and offers the others in its place, or the words
      * likely after it, as [GlideOptions.strip] tells for a glide as sure of its word as the scores make it.
      */
-    private fun type(scores: List<GlidedWord>, glide: Glide) {
-        suggestions.log.awaitStrip(StripTrigger.Glide)
-        if (scores.isNotEmpty()) {
-            keyboard.showing.typed()
-            val cased = glides.cased(scores.map { it.word })
-            val typed = cased.first()
-            val slip = GlideSlip(++typedGlides, hooks.clock(), keyboard.language, typed, typed, cased, scores, glide)
-            lastTyped = slip
-            hooks.recorded(slip)
-            // The taps before it typed no part of it, and nothing is left for autocorrect to undo.
-            suggestions.taps.clear()
-            suggestions.corrections.forget()
-            // A hyphen typed after the keyboard's own space goes on the word before it, and the glide on the hyphen.
-            suggestions.ownSpace.glueHyphen(typed.first())?.let(learning::expectEdit)
-            // Learned first: it reads the word the glide ends.
-            val start = learning.glided(cased.first())
-            // Sure or not of the words the strip would offer in its place.
-            val sure = glideIsSure(scores.take(STRIP_SLOTS))
-            learning.expectEdit(glides.type(cased, start, options.strip().showsNextWords(sure)))
-            typedShift = keyboard.shift
-            if (keyboard.shift == ShiftState.Once) keyboard.shift = ShiftState.Off
-        } else {
-            // The strip showed the glide's words as it went: with none read whole, it suggests as before.
-            suggestions.update()
-        }
-        hooks.afterGlide()
+    private fun typeWord(scores: List<GlidedWord>, glide: Glide, strokeId: String?) {
+        keyboard.showing.typed()
+        val words = scores.map { it.word }
+        val cased = glides.cased(words, onShift = hooks.stageRecorded?.let { record ->
+            { shift ->
+                val cause = glideCapitalCause(words.first(), keyboard.shift, shift, keyboard.manualShift)
+                record("glide-case stroke=$strokeId glide=${typedGlides + 1} cause=$cause")
+            }
+        })
+        val typed = cased.first()
+        val slip = GlideSlip(
+            ++typedGlides, hooks.clock(), keyboard.language, typed, typed, cased, scores, glide, strokeId,
+        )
+        hooks.recorded(slip)
+        // The taps before it typed no part of it, and nothing is left for autocorrect to undo.
+        suggestions.taps.clear()
+        suggestions.corrections.forget()
+        // A hyphen typed after the keyboard's own space goes on the word before it, and the glide on the hyphen.
+        suggestions.ownSpace.glueHyphen(typed.first())?.let(learning::expectEdit)
+        // Learned first: it reads the word the glide ends.
+        val start = learning.glided(typed)
+        slips[start] = slip
+        if (slips.size > REMEMBERED_GLIDES) slips.remove(slips.keys.first())
+        val sure = glideIsSure(scores.take(STRIP_SLOTS))
+        val edit = glides.type(
+            cased, start, nextWords = options.strip().showsNextWords(sure), bringsBack = options.bringsBackWords(),
+        )
+        learning.expectEdit(edit, manualCapital = keyboard.manualShift)
+        typedShift = if (keyboard.manualShift) ShiftState.Once else ShiftState.Off
+        if (keyboard.shift == ShiftState.Once) keyboard.setShift(ShiftState.Off, "glideTyped")
+        glide.punctuationAfter?.let { typePunctuation(it) }
     }
+
+    private fun typePunctuation(mark: Char) {
+        beforeKey(KeyAction.Letter(mark))
+        learning.beforeTyping(mark)
+        learning.expectEdit(suggestions.ownSpace.type(mark))
+    }
+}
+
+private fun glideCapitalCause(word: String, shift: ShiftState, effective: ShiftState, manual: Boolean): String = when {
+    casedForShift(word, effective).firstOrNull()?.isUpperCase() != true -> "none"
+    effective == ShiftState.Locked -> "capsLock"
+    word.first().isUpperCase() -> "candidateSpelling"
+    manual -> "manualShift"
+    shift == ShiftState.Once -> "automaticShift"
+    else -> "afterPunctuation"
 }
 
 /**
@@ -267,12 +273,15 @@ class GlideOptions(
 /**
  * What hears of glides besides the field: [log] gets a line of how long each read of a lifted glide took, to tell how
  * fast reading runs on a phone; [recorded] gets each glided word as it goes in, and again as it is swapped or erased
- * whole, at the time [clock] tells, for tuning glides in a debug build; [afterGlide] runs once a glide is done,
- * whether a word went in or not.
+ * whole, at the time [clock] tells, for tuning glides in a debug build. [strokeRecorded] gives its raw path a
+ * journal ID before recognition. [stageRecorded] adds recognition and insertion events to that journal.
+ * [afterGlide] runs once a glide is done, whether a word went in or not.
  */
 class GlideHooks(
     val log: (String) -> Unit = { AppLog.i(GLIDE_TAG, it) },
     val recorded: (GlideSlip) -> Unit = {},
     val afterGlide: () -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
+    val strokeRecorded: ((GlideStrokeTrace, Language) -> String)? = null,
+    val stageRecorded: ((String) -> Unit)? = null,
 )

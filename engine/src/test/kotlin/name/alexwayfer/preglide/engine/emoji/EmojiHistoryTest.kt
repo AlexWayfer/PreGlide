@@ -95,8 +95,17 @@ class EmojiHistoryTest {
 
     @Test
     fun linesThatCannotBeReadAreSkipped() {
-        val text = "recent\t😀\nrecent\nrecent\t😀\ntone\t👋\tdark\ntone\t👋\nnoise\nrecent\t😂\n" +
-            "pair\tой\t😁\npair\tой\t😁\tx\n"
+        val text = listOf(
+            "recent\t😀",
+            "recent",
+            "recent\t😀",
+            listOf("tone", "👋", "dark").joinToString("\t"),
+            "tone\t👋",
+            "noise",
+            "recent\t😂",
+            listOf("pair", "ой", "😁").joinToString("\t"),
+            listOf("pair", "ой", "😁", "x").joinToString("\t"),
+        ).joinToString("\n", postfix = "\n")
 
         assertEquals(EmojiHistory(listOf("😀", "😂")), EmojiHistory.read(text.lineSequence()))
     }

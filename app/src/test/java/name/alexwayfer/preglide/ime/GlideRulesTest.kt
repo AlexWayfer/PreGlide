@@ -27,12 +27,14 @@ class GlideRulesTest {
     }
 
     @Test
-    fun aSpaceOrAMarkAfterAGlideLetsABackspaceBringItBackButALetterOrEnterDoesNot() {
+    fun typingAfterAGlideLetsABackspaceBringItBackWhileShiftAndPagesKeepIt() {
         assertTrue(glideComesBackAfter(KeyAction.Space))
         for (char in ",.!?-'2") assertTrue("$char", glideComesBackAfter(KeyAction.Letter(char)))
-        assertFalse(glideComesBackAfter(KeyAction.Letter('к')))
-        assertFalse(glideComesBackAfter(KeyAction.Enter))
+        assertTrue(glideComesBackAfter(KeyAction.Letter('к')))
+        assertTrue(glideComesBackAfter(KeyAction.Enter))
+        assertFalse(glideComesBackAfter(KeyAction.Shift))
         assertFalse(glideComesBackAfter(KeyAction.ShowPage(Page.Symbols)))
+        assertFalse(glideComesBackAfter(KeyAction.Backspace))
     }
 
     @Test
@@ -145,9 +147,10 @@ class GlideRulesTest {
     }
 
     @Test
-    fun aFingerGlidesOnceItGoesHalfAKeyAway() {
-        assertEquals(20f, glideDistance(keyWidth = 40))
-        assertFalse(movedPast(Offset(10f, 10f), Offset(30f, 10f), glideDistance(keyWidth = 40)))
-        assertTrue(movedPast(Offset(10f, 10f), Offset(10f, 31f), glideDistance(keyWidth = 40)))
+    fun aFingerGlidesOnceItGoesPastSevenTenthsOfAKey() {
+        val distance = glideDistance(keyWidth = 40)
+        assertEquals(28f, distance)
+        assertFalse(movedPast(Offset(10f, 10f), Offset(38f, 10f), distance))
+        assertTrue(movedPast(Offset(10f, 10f), Offset(10f, 39f), distance))
     }
 }

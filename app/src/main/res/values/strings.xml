@@ -106,6 +106,9 @@
     <string name="settings_gestures">Gestures</string>
     <string name="settings_help">Help</string>
     <string name="settings_help_hint">Gestures and licenses</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_diagnostics_hint">Problem reports</string>
+    <string name="settings_diagnostics_glide_hint">Problem reports and glide trace</string>
     <string name="gesture_help_show">Actions for your current settings</string>
     <string name="gesture_options">Long-press symbols</string>
     <string name="gesture_options_hint">Hold a key with a small symbol in its corner. Slide left or right to the option you want, then lift your finger</string>
@@ -135,10 +138,14 @@
     <string name="input_hint_all_off">All off</string>
     <string name="settings_glide_typing">Glide typing</string>
     <string name="settings_glide_typing_hint">Slide your finger across the letters of a word without lifting it. The strip offers other words for the same glide</string>
+    <string name="settings_glide_through_space">Glide through space and punctuation</string>
+    <string name="settings_glide_through_space_hint">Glide through space, comma, or period between words. Lift on a comma or period to end with that mark.</string>
+    <string name="settings_glide_dim_previous_words">Dim earlier words in a glide</string>
+    <string name="settings_glide_dim_previous_words_hint">Uses a muted color for earlier words in the suggestion strip. When off, the current word is bold.</string>
     <string name="settings_glide_erases_word">Backspace erases the glided word</string>
     <string name="settings_glide_erases_word_hint">Right after a glide, backspace erases the whole word rather than its last letter</string>
     <string name="settings_glide_brings_back_words">Backspace brings back the glide\'s words</string>
-    <string name="settings_glide_brings_back_words_hint">Erase the space or mark right after a glided word, and the strip offers that glide\'s words again rather than words like it</string>
+    <string name="settings_glide_brings_back_words_hint">Erase what was typed after a glided word, and the strip offers that glide\'s words again rather than words like it</string>
     <string name="settings_glide_strip">Strip after a glide</string>
     <string name="settings_glide_strip_glide_words">Glide\'s words</string>
     <string name="settings_glide_strip_glide_words_hint">Other words for the same glide. A tap puts the word in place of the glided one</string>

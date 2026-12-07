@@ -29,9 +29,18 @@ class EmojiDataTest {
     /** The emoji files in memory, read and written at once. */
     private class Files : EmojiFiles {
         val assets = mutableMapOf(
-            PALETTE_ASSET to "=Smileys\n😀\n🫫\n=People\n👋 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿\n",
-            emojiNamesAsset(Language.Russian) to "😀\tширокая улыбка\tсмех\n",
-            emojiNamesAsset(Language.English) to "😀\tgrinning face\tgrin\n👋\twaving hand\thello\n",
+            PALETTE_ASSET to """
+                =Smileys
+                😀
+                🫫
+                =People
+                👋 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿
+                """.trimIndent() + "\n",
+            emojiNamesAsset(Language.Russian) to
+                listOf("😀", "широкая улыбка", "смех").joinToString("\t", postfix = "\n"),
+            emojiNamesAsset(Language.English) to listOf(
+                "😀\tgrinning face\tgrin", "👋\twaving hand\thello",
+            ).joinToString("\n", postfix = "\n"),
         )
         var history: String? = null
         var reads = 0

@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.withFrameMillis
@@ -22,6 +23,59 @@ import androidx.compose.ui.unit.dp
 
 /** How wide the glide's trail is where the finger is; it narrows toward its tail. */
 internal val TrailWidth = 6.dp
+
+/** Keeps the glide handlers stable during a stroke, while letting them read the current keyboard geometry. */
+@Composable
+internal fun rememberGlideInput(
+    trail: GlideTrail,
+    state: KeyboardState,
+    look: KeyLook,
+    glides: GlideListener?,
+    throughSpace: Boolean,
+    bounds: () -> Rect,
+): GlideStart {
+    val currentLook by rememberUpdatedState(look)
+    val currentGlides by rememberUpdatedState(glides)
+    val currentThroughSpace by rememberUpdatedState(throughSpace)
+    val currentBounds by rememberUpdatedState(bounds)
+    val glideOn = { path: List<Offset> ->
+        val options = GlideStrokeOptions(currentThroughSpace, sampleTimes = trail.sampleTimes())
+        lettersGlides(path, currentBounds(), currentLook, state.language, options)
+    }
+    val haptics = rememberKeyHaptics()
+    val start = remember(trail, state, haptics) {
+        GlideStart(
+            trail,
+            wordBreaks = { currentThroughSpace },
+            onStart = {
+                val keys = currentBounds()
+                if (currentThroughSpace && !keys.isEmpty) {
+                    glideSeparatorFeedback(
+                        keys, currentLook, state,
+                        sampleTime = { trail.latestSampleTime }, onSeparator = haptics::glideBoundary,
+                    )
+                } else {
+                    null
+                }
+            },
+            onCancel = { currentGlides?.cancelPreview() ?: run { state.glideWordShift = null } },
+        ) { path ->
+            val listener = currentGlides
+            if (listener == null) {
+                state.glideWordShift = null
+            } else {
+                val options = GlideStrokeOptions(currentThroughSpace, listener.tracesStrokes, trail.sampleTimes())
+                val stroke = lettersStroke(
+                    path, currentBounds(), currentLook, state.language, options,
+                )
+                listener.glided(stroke.words, stroke.trace)
+            }
+        }
+    }
+    TrailFrames(trail)
+    if (look.strip) TrailPreviews(trail) { path -> currentGlides?.preview(glideOn(path)) }
+    return start
+}
 
 /**
  * The keys, [content], with the glide's [trail] drawn over them, at the [bounds] in the window that [onBounds] gets
@@ -51,7 +105,7 @@ internal fun TrailedKeys(
 
 /** Runs a frame at a time while [trail] shows, from the start of each glide until the trail fades away. */
 @Composable
-internal fun TrailFrames(trail: GlideTrail) {
+private fun TrailFrames(trail: GlideTrail) {
     LaunchedEffect(trail.glides) {
         if (trail.glides == 0) return@LaunchedEffect
         do {
@@ -65,7 +119,7 @@ internal fun TrailFrames(trail: GlideTrail) {
  * strip can show what the glide may mean as it goes.
  */
 @Composable
-internal fun TrailPreviews(trail: GlideTrail, onPreview: (List<Offset>) -> Unit) {
+private fun TrailPreviews(trail: GlideTrail, onPreview: (List<Offset>) -> Unit) {
     val currentOnPreview by rememberUpdatedState(onPreview)
     LaunchedEffect(trail.glides) {
         if (trail.glides == 0) return@LaunchedEffect

@@ -73,7 +73,7 @@ fun wordsOf(text: String): List<String> =
  * between the keywords.
  */
 fun emojiNamesText(names: List<EmojiName>): String = names.joinToString("") { name ->
-    "${name.emoji}\t${name.name}\t${name.keywords.joinToString(KEYWORD_SEPARATOR)}\n"
+    listOf(name.emoji, name.name, name.keywords.joinToString(KEYWORD_SEPARATOR)).joinToString("\t", postfix = "\n")
 }
 
 /** The names of [lines] of [emojiNamesText]; a line without a name is skipped. */

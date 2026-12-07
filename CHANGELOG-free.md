@@ -1,5 +1,20 @@
 # PreGlide (free version)
 
+## v1.2.0 (2026-12-07)
+
+*   Type multiple words in a single glide
+*   More accurate glide word matching and candidate ranking
+*   Restore glide alternatives when deleting back to an earlier glided word
+*   Show suggestions for the full word when placing the cursor inside a word
+*   Learn preferred Russian number endings from your choices
+*   Preserve Russian noun endings during autocorrection
+*   Fix an accidental hyphen via autocorrection and suggestions
+*   Cleaned up the Russian dictionary and added missing reflexive verbs
+*   Keep a word's initial capital letter when picking a suggestion
+*   Keep automatic spaces when hiding the keyboard
+*   Keep automatic punctuation placement after an extra space tap
+*   Faster Shift response after typing a word
+
 ## v1.1.1 (2026-11-14)
 
 *   Fixed a crash when undoing word learning on older Android versions

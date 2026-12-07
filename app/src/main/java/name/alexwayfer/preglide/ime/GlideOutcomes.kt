@@ -13,8 +13,14 @@ class GlideOutcomes(private val settle: (GlideSlip) -> Unit) {
     private var pending: GlideSlip? = null
 
     fun record(slip: GlideSlip) {
-        pending?.takeIf { it.number != slip.number }?.let(settle)
-        pending = slip
+        val current = pending
+        when {
+            current == null || current.number == slip.number -> pending = slip
+            slip.number > current.number -> {
+                settle(current)
+                pending = slip
+            }
+        }
     }
 
     fun finish() {

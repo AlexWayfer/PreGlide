@@ -2,7 +2,12 @@ package name.alexwayfer.preglide.ime
 
 import android.text.InputType
 import kotlinx.coroutines.CoroutineScope
+import name.alexwayfer.preglide.engine.glide.Glide
+import name.alexwayfer.preglide.engine.glide.GlideStrokeTrace
+import name.alexwayfer.preglide.engine.glide.GlideStrokeSeparators
 import name.alexwayfer.preglide.engine.layout.KeyAction
+import name.alexwayfer.preglide.engine.layout.KeyPoint
+import name.alexwayfer.preglide.engine.layout.KeyboardLayout
 import name.alexwayfer.preglide.engine.layout.Language
 import name.alexwayfer.preglide.engine.suggest.Dictionary
 import name.alexwayfer.preglide.engine.suggest.LanguageModel
@@ -67,6 +72,7 @@ class GlideTypingTest {
     private val logged = mutableListOf<String>()
     /** The glided words told of, as typed, swapped or erased. */
     private val slips = mutableListOf<GlideSlip>()
+    private val traces = mutableListOf<GlideStrokeTrace>()
     private val glideTyping = typing(now)
 
     /** Glide typing that reads in [readContext]. */
@@ -81,6 +87,10 @@ class GlideTypingTest {
             recorded = { slips += it },
             afterGlide = { glided++ },
             clock = { 1_000L * slips.size },
+            strokeRecorded = { trace, _ ->
+                traces += trace
+                "stroke-${traces.size}"
+            },
         ),
     )
 
@@ -98,7 +108,7 @@ class GlideTypingTest {
     }
 
     private fun glide(word: String, typing: GlideTyping = glideTyping) {
-        typing.glided(glideThrough(word))
+        typing.glided(listOf(glideThrough(word)))
         reported()
     }
 
@@ -119,20 +129,95 @@ class GlideTypingTest {
     @Test
     fun theStripShowsTheWordsAsTheFingerGoesAndDropsAReadTheLiftOvertook() {
         val typing = typing(later)
+        field.text = "ну "
         reported()
 
-        typing.preview(glideThrough("привет"))
+        typing.preview(listOf(glideThrough("привет")))
         // One read at a time: a second way waits for the first to be read.
-        typing.preview(glideThrough("привет"))
+        typing.preview(listOf(glideThrough("привет")))
         runReads()
         assertEquals(listOf("привет", "приват"), keyboard.suggestions)
+        assertEquals("ну ", field.text)
 
-        typing.preview(glideThrough("как"))
-        typing.glided(glideThrough("привет"))
+        typing.preview(listOf(glideThrough("как")))
+        typing.glided(listOf(glideThrough("привет")))
         runReads()
         reported()
-        assertEquals("привет", field.text)
+        assertEquals("ну привет", field.text)
         assertEquals(listOf("привет", "приват"), keyboard.suggestions)
+    }
+
+    @Test
+    fun theStripShowsTheWholePhraseUntilTheLiftIsRead() {
+        val typing = typing(later)
+        reported()
+        keyboard.shift = ShiftState.Once
+        val stroke = listOf(glideThrough("как"), glideThrough("привет"))
+        keyboard.glideWordShift = GlideWordShift().apply { crossedSpace = true }
+
+        typing.preview(stroke)
+        runReads()
+        assertEquals("Как привет", (stripContent(keyboard) as StripContent.GlidePhrase).text)
+        assertEquals("", field.text)
+
+        val trace = GlideStrokeTrace(
+            listOf(KeyPoint(1f, 1f), KeyPoint(2f, 3.5f), KeyPoint(2f, 1f)),
+            1.5f, listOf(0..0, 2..2), GlideStrokeSeparators(spaces = listOf(1..1)),
+        )
+        typing.glided(stroke, trace)
+        assertEquals(listOf(trace), traces)
+        assertTrue(slips.isEmpty())
+        assertEquals("Как привет", keyboard.glidePhrase?.text)
+        assertEquals(ShiftState.Off, keyboard.shownShift)
+        runReads()
+        reported()
+
+        assertEquals("Как привет", field.text)
+        assertEquals(listOf("stroke-1", "stroke-1"), slips.map { it.strokeId })
+        assertNull(keyboard.glideWordShift)
+        assertNull(keyboard.glidePhrase)
+        assertEquals(listOf("привет", "приват"), keyboard.suggestions)
+    }
+
+    @Test
+    fun cancelingThePhraseRestoresTheStripAndDiscardsAReadStillInFlight() {
+        val typing = typing(later)
+        reported()
+        val stroke = listOf(glideThrough("как"), glideThrough("привет"))
+        typing.preview(stroke)
+        runReads()
+        assertEquals("как привет", keyboard.glidePhrase?.text)
+
+        typing.preview(stroke + glideThrough("как"))
+        keyboard.shift = ShiftState.Once
+        keyboard.glideWordShift = GlideWordShift().apply { crossedSpace = true }
+        typing.cancelPreview()
+        runReads()
+
+        assertNull(keyboard.glidePhrase)
+        assertEquals(StripContent.Empty, stripContent(keyboard))
+        assertEquals("", field.text)
+        assertEquals(ShiftState.Once, keyboard.shownShift)
+    }
+
+    @Test
+    fun aGlidePreviewsPunctuationAndCapitalizesAfterAPeriod() {
+        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        reported()
+        val layout = KeyboardLayout.of(Language.Russian)
+        fun word(text: String, mark: Char? = null) = Glide(
+            text.map { layout.places.getValue(it).center },
+            punctuationAfter = mark,
+        )
+        val stroke = listOf(word("привет", ','), word("как", '.'), word("привет", '.'))
+
+        glideTyping.preview(stroke)
+
+        assertEquals("привет, как. Привет.", keyboard.glidePhrase?.text)
+        assertEquals("", field.text)
+        glideTyping.glided(stroke)
+
+        assertEquals("привет, как. Привет.", field.text)
     }
 
     @Test
@@ -310,6 +395,52 @@ class GlideTypingTest {
     }
 
     @Test
+    fun oneGlideTypesAndLearnsSeveralWordsInOrderAndOffersTheLastWordsAlternatives() {
+        val typing = typing(later)
+        reported()
+        keyboard.shift = ShiftState.Once
+        val seen = mutableListOf<String>()
+
+        typing.glided(listOf(glideThrough("как"), glideThrough("привет")))
+        typing.afterGlides.whenRead { seen += field.text }
+        assertEquals("", field.text)
+        runReads()
+        reported()
+
+        assertEquals(listOf("Как привет"), seen)
+        assertEquals(listOf("Как", "привет"), slips.map { it.typed })
+        assertEquals(1, model.personal.learned("как")?.count)
+        assertEquals(1, model.personal.after(listOf("как")).firstOrNull { it.spelling == "привет" }?.count)
+        assertEquals(listOf("привет", "приват"), keyboard.suggestions)
+        assertEquals(1, glided)
+        assertTrue(typing.swap("приват"))
+        assertEquals("Как приват ", field.text)
+    }
+
+    @Test
+    fun erasingAfterAContinuousGlideErasesItsLastWordAndSpace() {
+        reported()
+        glideTyping.glided(listOf(glideThrough("как"), glideThrough("привет")))
+
+        glideTyping.beforeKey(KeyAction.Backspace)
+        assertEquals(ShiftState.Off, glideTyping.erase())
+        assertEquals("как", field.text)
+        assertNull(model.personal.learned("привет"))
+    }
+
+    @Test
+    fun leavingDuringAContinuousGlideReadDropsTheWholePhrase() {
+        val typing = typing(later)
+        reported()
+        typing.glided(listOf(glideThrough("как"), glideThrough("привет")))
+        typing.drop()
+        runReads()
+
+        assertEquals("", field.text)
+        assertEquals(emptyList<GlideSlip>(), slips)
+    }
+
+    @Test
     fun leavingTheFieldDropsWhatWaitedForTheGlide() {
         val typing = typing(later)
         reported()
@@ -329,7 +460,7 @@ class GlideTypingTest {
         val typing = typing(later)
         reported()
 
-        typing.preview(glideThrough("привет"))
+        typing.preview(listOf(glideThrough("как")))
         runReads()
         assertEquals(emptyList<String>(), logged)
 

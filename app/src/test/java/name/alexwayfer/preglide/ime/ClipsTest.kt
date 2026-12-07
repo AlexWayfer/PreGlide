@@ -35,7 +35,10 @@ class ClipsTest {
 
     @Test
     fun theChipShowsATextOnOneLine() {
-        assertEquals("Konbini Cleanup: * те же ассеты", chipText("  Konbini Cleanup:\n* те же\tассеты \n"))
+        assertEquals(
+            "Konbini Cleanup: * те же ассеты",
+            chipText(listOf("  Konbini Cleanup:", "* те же\tассеты ").joinToString("\n", postfix = "\n")),
+        )
         assertEquals(200, chipText("а".repeat(10_000)).length)
     }
 

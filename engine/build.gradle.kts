@@ -5,6 +5,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // Plain JVM, so its tests run without an emulator or the Android SDK.
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // Publish a lint model so the Android app can analyze the engine sources too.
+    id("com.android.lint")
     alias(libs.plugins.detekt)
     alias(libs.plugins.kover)
 }

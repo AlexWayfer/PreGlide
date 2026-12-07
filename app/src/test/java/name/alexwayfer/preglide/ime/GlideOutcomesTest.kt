@@ -53,4 +53,14 @@ class GlideOutcomesTest {
 
         assertEquals(listOf(slip(1).erased(), slip(1)), settled)
     }
+
+    @Test
+    fun swappingAnEarlierGlideAfterALaterOneDoesNotSettleItAgain() {
+        outcomes.record(slip(1))
+        outcomes.record(slip(2))
+        outcomes.record(slip(1).swappedFor("кит"))
+        outcomes.finish()
+
+        assertEquals(listOf(slip(1), slip(2)), settled)
+    }
 }

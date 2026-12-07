@@ -14,7 +14,9 @@ class OtherDevicesTest {
     fun theFreeEditionMergesNoOtherDevicesEvenWhenTheirFilesAreThere() {
         val folder = File(temporary.root, "personal")
         File(folder, "devices/phone").mkdirs()
-        File(folder, "devices/phone/ru.tsv").writeText("w\tпривет\t2\t9\t0\n")
+        File(folder, "devices/phone/ru.tsv").writeText(
+            listOf("w", "привет", "2", "9", "0").joinToString("\t", postfix = "\n")
+        )
         File(folder, "devices/phone/device.tsv").writeText("Pixel\n")
 
         assertEquals(0, otherDevices { folder }("ru").size)

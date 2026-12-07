@@ -14,6 +14,8 @@ internal class Polyline(val xs: FloatArray, val ys: FloatArray) {
 
     val size: Int get() = xs.size
 
+    fun hasSamePointsAs(other: Polyline): Boolean = xs.contentEquals(other.xs) && ys.contentEquals(other.ys)
+
     /** How long the line is from its first point to its last, along every point between. */
     val length: Float by lazy { (1 until size).sumOf { segment(it).toDouble() }.toFloat() }
 

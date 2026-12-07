@@ -14,6 +14,11 @@ private class Suffix(val strip: String, val add: String, val condition: Regex)
 
 /** The fields of an .aff line that holds a rule: `SFX`, the flag, what to strip, what to add, the condition. */
 private const val RULE_FIELDS = 5
+private const val IROVAT_INFINITIVE = "ировать"
+private const val IROVAT_THIRD_SINGULAR = "ирует"
+private val IROVAT_REFLEXIVE_ENDINGS = listOf(
+    "ироваться", "ировался", "ировалась", "ировалось", "ировались", "ируется", "ируются",
+)
 
 /**
  * The suffix rules of an .aff file by their flag. Only what ru_RU's file uses is read: suffixes, one-letter flags,
@@ -57,7 +62,38 @@ fun wordForms(affixes: Sequence<String>, stems: Sequence<String>): Set<String> {
             }
         }
     }
+    addProductiveReflexives(forms)
     return forms
+}
+
+/** Lebedev's stems omit "-ся" on most "-ировать" verbs, dropping real passive forms like "разблокировалось". */
+private fun addProductiveReflexives(forms: MutableSet<String>) {
+    val prefixes = forms.mapNotNull { form ->
+        form.removeSuffix(IROVAT_INFINITIVE)
+            .takeIf { it.length < form.length && it.isNotEmpty() && "$it$IROVAT_THIRD_SINGULAR" in forms }
+    }
+    for (prefix in prefixes) {
+        for (ending in IROVAT_REFLEXIVE_ENDINGS) forms += prefix + ending
+    }
+}
+
+/** Corpus-attested reflexive forms below the general floor whose active "-ировать" verb is already kept. */
+internal fun attestedIrovatReflexives(words: List<Word>, kept: List<Word>, spelled: Set<String>): List<Word> {
+    val alreadyKept = kept.mapTo(HashSet(kept.size * 2)) { formKey(it.spelling) }
+    val activePrefixes = alreadyKept.mapNotNullTo(HashSet()) { key ->
+        key.removeSuffix(IROVAT_INFINITIVE)
+            .takeIf { it.length < key.length && it.isNotEmpty() && "$it$IROVAT_THIRD_SINGULAR" in spelled }
+    }
+    if (activePrefixes.isEmpty()) return emptyList()
+    return words.filter { word ->
+        val key = formKey(word.spelling)
+        key !in alreadyKept && isIrovatReflexiveOf(key, activePrefixes)
+    }
+}
+
+private fun isIrovatReflexiveOf(key: String, activePrefixes: Set<String>): Boolean {
+    val ending = IROVAT_REFLEXIVE_ENDINGS.firstOrNull(key::endsWith) ?: return false
+    return key.dropLast(ending.length) in activePrefixes
 }
 
 /** How [wordForms] keys a word: in lowercase and with е for ё, as text often drops it. */

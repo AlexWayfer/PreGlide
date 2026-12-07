@@ -1,6 +1,7 @@
 package name.alexwayfer.preglide.ime
 
 import android.text.InputType
+import name.alexwayfer.preglide.engine.suggest.wordRest
 
 /** The flags of a field's input type that ask for capitals of any kind. */
 private const val CAP_FLAGS =
@@ -16,6 +17,16 @@ fun shiftFor(capital: Boolean?, shift: ShiftState): ShiftState = when {
     capital -> ShiftState.Once
     else -> ShiftState.Off
 }
+
+/** A capitalized word keeps its first letter's case when the selection covers the entire word. */
+internal fun hasSelectedWordCapital(selected: CharSequence, before: CharSequence?, after: CharSequence?): Boolean =
+    selected.firstOrNull()?.isUpperCase() == true && wordRest(selected).length == selected.length &&
+        before?.reversed()?.joinsSelectedWord() == false && after?.joinsSelectedWord() == false
+
+/** Text outside the selection, starting at its edge and going away from it. */
+private fun CharSequence.joinsSelectedWord(): Boolean =
+    firstOrNull()?.isLetterOrDigit() == true ||
+        (firstOrNull() == '-' || firstOrNull() == '\'') && getOrNull(1)?.isLetterOrDigit() == true
 
 /**
  * Whether a field of [inputType] wants a capital at the start of a line the Enter key began, as Android's

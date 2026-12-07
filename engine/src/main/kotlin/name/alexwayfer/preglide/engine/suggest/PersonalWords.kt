@@ -28,6 +28,7 @@ class PersonalWords internal constructor(internal val next: LearnedNext) {
     internal val words = HashMap<String, Learned>()
     internal val edits = WordEdits()
     internal val candidates = WordCandidates()
+    internal val numberEndingUses = NumberEndingUses { version++ }
     val hasWordEdits: Boolean get() = edits.commands.isNotEmpty()
     internal val removed = HashMap<String, Long>()
 
@@ -57,8 +58,8 @@ class PersonalWords internal constructor(internal val next: LearnedNext) {
     }
 
     /** Learns only that [word] came after [context], as when the word before it changed to the last of [context]. */
-    fun learnNext(word: String, context: List<String>, time: Long) {
-        next.learn(word, context, time)
+    fun learnNext(word: String, context: List<String>, time: Long, previous: List<String>? = null) {
+        if (previous == null) next.learn(word, context, time) else next.move(word, previous, context, time)
         version++
     }
 
@@ -134,6 +135,7 @@ class PersonalWords internal constructor(internal val next: LearnedNext) {
         starts.replaceWith(other.starts)
         edits.replaceWith(other.edits)
         candidates.replaceWith(other.candidates)
+        numberEndingUses.replaceWith(other.numberEndingUses)
         others = OtherDevices(this, other.others.devices)
         version++
     }
@@ -154,8 +156,8 @@ class PersonalWords internal constructor(internal val next: LearnedNext) {
         }
         if (edited) writeTables(out, "bw", "bn", "bs") else writeTables(out, WORD, NEXT, START)
         edits.write(out)
-        for ((word, time) in removed) out.append("$REMOVED\t$word\t$time\n")
-        for ((word, time) in forgotten) out.append("$FORGOTTEN\t$word\t$time\n")
+        for ((word, time) in removed) out.appendLine(listOf(REMOVED, word, time).joinToString("\t"))
+        for ((word, time) in forgotten) out.appendLine(listOf(FORGOTTEN, word, time).joinToString("\t"))
     }
 
     companion object {

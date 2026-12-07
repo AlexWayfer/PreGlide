@@ -64,13 +64,12 @@ private fun FontRow(font: KeyFont, selected: Boolean, onClick: () -> Unit) {
     ListItem(
         // The row picks; the button only shows it, so a tap is not read twice.
         leadingContent = { RadioButton(selected = selected, onClick = null) },
-        headlineContent = { Text(fontTitle(font), fontFamily = family) },
         supportingContent = { Text(stringResource(R.string.font_sample), fontFamily = family) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
             .selectable(selected, role = Role.RadioButton, onClick = onClick),
-    )
+    ) { Text(fontTitle(font), fontFamily = family) }
 }
 
 /** The name of [font]: its own, or for the system's, words saying so. */

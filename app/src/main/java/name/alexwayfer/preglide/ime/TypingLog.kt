@@ -1,8 +1,11 @@
 package name.alexwayfer.preglide.ime
 
+import name.alexwayfer.preglide.BuildConfig
+import name.alexwayfer.preglide.engine.layout.KeyAction
 import name.alexwayfer.preglide.engine.suggest.ContextSeen
+import kotlin.time.Duration
 
-/** The tag of the log lines about typing: what the keyboard did, never what was typed. */
+/** The tag of the log lines about typing, including local traces in debug builds. */
 const val TYPING_TAG = "Typing"
 
 /** The radix the field's flags are logged in, as Android's docs spell them out. */
@@ -124,6 +127,21 @@ class TypingLog(
         awaited = null
         allHits.forEach(NextWordHits::forget)
         write(fieldStartLine(field.inputType, field.imeOptions))
+    }
+
+    /** Traces an applied correction in local Logcat, respecting fields that opt out of learning. */
+    fun autocorrected(typed: String, word: String, ending: Char) {
+        if (BuildConfig.LOCAL_TRACING && learnsFrom(field.inputType, field.imeOptions)) {
+            write("Autocorrect on '$ending': $typed → $word")
+        }
+    }
+
+    internal fun keyFinished(action: KeyAction, queued: Duration, handling: Duration) {
+        slowKeyLine(action, queued, handling)?.let(summarize)
+    }
+
+    internal fun stripUpdated(elapsed: Duration) {
+        if (elapsed >= SLOW_KEY) summarize("Slow suggestion update: ${elapsed.inWholeMilliseconds}ms")
     }
 
     /** The strip suggests anew after [trigger]: its words are logged once it shows them. Null logs none. */

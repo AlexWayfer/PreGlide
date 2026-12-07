@@ -15,6 +15,9 @@ class OwnSpace(private val field: SuggestionField, private val log: (OwnSpaceEve
     /** What the keyboard last typed, ending with a space of its own, while nothing else was typed after it. */
     private var tail: String? = null
 
+    /** The tail after a dropped tap, whose space can still move after a closing mark. */
+    private var tailAfterDroppedTap: String? = null
+
     /** What the keyboard last typed and a hyphen typed right after its own space, while nothing else followed. */
     private var hyphen: String? = null
 
@@ -40,18 +43,19 @@ class OwnSpace(private val field: SuggestionField, private val log: (OwnSpaceEve
      */
     fun type(char: Char): SuggestionEdit {
         val current = tail
+        val movable = current ?: tailAfterDroppedTap
         val run = marks
         forget()
         // Reads the field only right after the keyboard's own space.
-        val before = if (current != null) textBeforeCursor() else ""
-        val mark = markAfterOwnSpace(char, before, current)
+        val before = if (movable != null) textBeforeCursor() else ""
+        val mark = markAfterOwnSpace(char, before, movable)
         val edit = mark ?: SuggestionEdit(0, char.toString())
         field.replace(edit.deleteBefore, edit.text)
         // The space after the mark is the keyboard's own too, so the next mark takes its place in turn.
         if (mark != null) {
             tail = mark.text
             // A mark right after another one goes on with its run, as "?!" of "Чё?! ".
-            marks = run?.let { MarkRun(it.tail, it.marks + char) } ?: MarkRun(current.orEmpty(), char.toString())
+            marks = run?.let { MarkRun(it.tail, it.marks + char) } ?: MarkRun(movable.orEmpty(), char.toString())
             log(OwnSpaceEvent.MarkTookPlace)
         } else if (hyphenAfterOwnSpace(char, before, current)) {
             // A dash goes between spaces: only a letter right after the hyphen tells it is part of a word.
@@ -79,14 +83,17 @@ class OwnSpace(private val field: SuggestionField, private val log: (OwnSpaceEve
 
     /**
      * Space right after the keyboard's own space, typed out of habit: the field keeps the one space there, and
-     * returns true. Either way, the space is the user's from now on, so a next space goes in.
+     * returns true. A further space tap goes in, while a closing mark can still take the auto-inserted space.
      */
     fun dropsSpace(): Boolean {
         val current = tail
         forget()
         // Reads the field only right after the keyboard's own space.
         val drops = current?.let { spaceDoublesOwnSpace(textBeforeCursor(), it) } == true
-        if (drops) log(OwnSpaceEvent.Dropped)
+        if (drops) {
+            tailAfterDroppedTap = current
+            log(OwnSpaceEvent.Dropped)
+        }
         return drops
     }
 
@@ -119,6 +126,7 @@ class OwnSpace(private val field: SuggestionField, private val log: (OwnSpaceEve
     /** The user typed something else after the keyboard's own space, or selected text: the space is the user's. */
     fun forget() {
         tail = null
+        tailAfterDroppedTap = null
         hyphen = null
         marks = null
         marksBack = null

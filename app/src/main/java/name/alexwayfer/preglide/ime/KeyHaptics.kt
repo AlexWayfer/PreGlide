@@ -116,19 +116,31 @@ class KeyHaptics(private val view: View, private val vibrator: Vibrator?, privat
 
     fun longPress() = feel(Haptic.LongPress)
 
+    /** A short, device-tuned click when a glide crosses a word boundary. */
+    fun glideBoundary() {
+        if (!vibration().on || !view.isHapticFeedbackEnabled) return
+        val motor = vibrator?.takeIf { it.hasVibrator() }
+        // Older Android can honor system touch feedback preferences through the view.
+        if (motor == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            view.performHapticFeedback(Haptic.Press.constant)
+        } else {
+            motor.vibrateTouch(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+        }
+    }
+
     private fun feel(haptic: Haptic) {
         val motor = vibrator?.takeIf { it.hasVibrator() }
         when (val feedback = feedback(haptic, vibration(), motor?.hasAmplitudeControl())) {
             Feedback.None -> Unit
             is Feedback.System -> view.performHapticFeedback(feedback.haptic.constant)
-            is Feedback.Own -> motor?.vibrate(feedback.buzz)
+            is Feedback.Own -> motor?.vibrateTouch(
+                VibrationEffect.createOneShot(feedback.buzz.millis, feedback.buzz.amplitude),
+            )
         }
     }
 }
 
-private fun Vibrator.vibrate(buzz: Buzz) {
-    val effect = VibrationEffect.createOneShot(buzz.millis, buzz.amplitude)
-    // Touch feedback, so the system's touch vibration setting turns it down or off; before Android 13 it cannot say.
+private fun Vibrator.vibrateTouch(effect: VibrationEffect) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
     } else {

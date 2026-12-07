@@ -71,6 +71,9 @@ class PairsTest {
         val next = listOf(NextWord("как", "дела", 5), NextWord("все", "Москва", 3))
 
         // In search order the dictionary is всё, все, дела, как, Москва.
-        assertEquals("как\t2\t5\nвсе\t4\t3\n", nextWordsText(next, words))
+        assertEquals(
+            listOf("как\t2\t5", "все\t4\t3").joinToString("\n", postfix = "\n"),
+            nextWordsText(next, words),
+        )
     }
 }

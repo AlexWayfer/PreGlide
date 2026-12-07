@@ -86,7 +86,9 @@ class WordCounterTest {
     @Test
     fun `subtitle lines count every word, a line a sentence, apostrophes made one`() {
         // A line with a tab does not fit the one column and is skipped.
-        val lines = "Don''t stop\nI’m sure you don't\nstop stop stop stop stop stop\n\tstop\n"
+        val lines = listOf(
+            "Don''t stop", "I’m sure you don't", "stop stop stop stop stop stop", "\tstop",
+        ).joinToString("\n", postfix = "\n")
         val text = subtitles("subtitles.txt.gz", lines)
         val counts = folder.root.toPath().resolve("subtitles.counts.parquet")
 
@@ -109,7 +111,10 @@ class WordCounterTest {
 
     @Test
     fun `subtitle lines count in steps to the same counts, reporting each`() {
-        val text = subtitles("stepped.txt.gz", "Hello there\nhello world\nWorld hello\nthere\nhello\n")
+        val text = subtitles(
+            "stepped.txt.gz",
+            listOf("Hello there", "hello world", "World hello", "there", "hello").joinToString("\n", postfix = "\n"),
+        )
         val whole = folder.root.toPath().resolve("whole.counts.parquet")
         val stepped = folder.root.toPath().resolve("stepped.counts.parquet")
         val progress = mutableListOf<CountProgress>()

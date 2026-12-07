@@ -14,11 +14,20 @@ fun likeliestWords(
     next: NextTokens,
     typed: String,
     limit: Int,
-    preferred: (String) -> Boolean = { false },
+    preferred: ((String) -> Boolean)? = null,
 ): List<Pair<Int, Float>> {
+    val best = when {
+        limit <= 0 -> emptyList()
+        typed.isEmpty() -> next.bestNextWords(limit, preferred)
+        else -> prefixMatches(next, typed, limit, preferred)
+    }
+    return best.map { it to next.probabilities[it] }
+}
+
+private fun prefixMatches(next: NextTokens, typed: String, limit: Int, preferred: ((String) -> Boolean)?): List<Int> {
     val best = ArrayList<Int>(limit + 1)
     val prediction = next.prediction
-    val orderByScore = compareByDescending<Int> { preferred(prediction.spellings[it]) }
+    val orderByScore = compareByDescending<Int> { preferred?.invoke(prediction.spellings[it]) == true }
         .thenByDescending { next.probabilities[it] }
     val order = prediction.searchOrder
     var position = firstStartingWith(prediction, typed)
@@ -28,7 +37,23 @@ fun likeliestWords(
         }
         position++
     }
-    return best.map { it to next.probabilities[it] }
+    return best
+}
+
+/** Visit words in probability order until enough preferred spellings have been found. */
+private fun NextTokens.bestNextWords(limit: Int, preferred: ((String) -> Boolean)?): List<Int> {
+    if (preferred == null) return ranked.take(limit)
+    val best = mutableListOf<Int>()
+    val others = mutableListOf<Int>()
+    for (id in ranked) {
+        if (preferred(prediction.spellings[id])) {
+            best += id
+            if (best.size == limit) break
+        } else if (others.size < limit) {
+            others += id
+        }
+    }
+    return best + others.take(limit - best.size)
 }
 
 /** The first place in [prediction]'s search order whose word comes at or after [typed] as a search sees them. */

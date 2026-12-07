@@ -10,6 +10,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlin.time.Duration.Companion.milliseconds
 
 class TypingLogTest {
     @get:Rule
@@ -32,6 +33,17 @@ class TypingLogTest {
 
     private fun strip(trigger: StripTrigger, source: StripSource) =
         stripLine(trigger, source, bench.keyboard.suggestions.size)
+
+    @Test
+    fun slowKeysAndSuggestionUpdatesGoToTheReport() {
+        val journal = mutableListOf<String>()
+        val log = TypingLog(field, {}, journal::add)
+        log.keyFinished(KeyAction.Shift, 0.milliseconds, 5.milliseconds)
+        log.stripUpdated(49.milliseconds)
+        log.stripUpdated(50.milliseconds)
+        log.keyFinished(KeyAction.Shift, 3.milliseconds, 53.milliseconds)
+        assertEquals(listOf("Slow suggestion update: 50ms", "Slow Shift: queued=3ms handling=53ms"), journal)
+    }
 
     @Test
     fun aFieldStartTellsItsFlagsAndWhatTheKeyboardDoesThere() {

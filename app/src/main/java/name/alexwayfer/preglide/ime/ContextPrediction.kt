@@ -74,6 +74,14 @@ class ContextPrediction(
         return prediction?.let { answer(it, it.contextOf(textBeforeWord(text), wholeText)) } ?: Next.None
     }
 
+    /** Captures a loaded model for a glide's growing context without changing the strip's pending prediction. */
+    internal fun forGlide(language: Language, wholeText: Boolean): (suspend (String) -> NextTokens)? {
+        val model = predictions[language]?.takeIf { use() } ?: return null
+        return { text -> predict(model, model.contextOf(text, wholeText)) }
+    }
+
+    internal fun hasGlideModel(language: Language): Boolean = use() && predictions[language] != null
+
     /** The answer to [context], given before or asked for now: on its way until it comes. */
     private fun answer(prediction: Prediction, context: IntArray): Next {
         val known = asked?.takeIf { it.prediction === prediction && it.context.contentEquals(context) }
@@ -86,11 +94,14 @@ class ContextPrediction(
         val asking = Asked(prediction, context)
         asked = asking
         scope.launch {
-            val probabilities = withContext(runContext) { timedRun(timed) { prediction.probabilities(context) } }
-            asking.next = NextTokens(prediction, probabilities)
+            asking.next = predict(prediction, context)
             // A newer context asked meanwhile makes this answer stale: that one calls when it comes.
             if (asked === asking) onReady()
         }
         return asking
+    }
+
+    private suspend fun predict(prediction: Prediction, context: IntArray): NextTokens = withContext(runContext) {
+        NextTokens(prediction, timedRun(timed) { prediction.probabilities(context) })
     }
 }

@@ -1,6 +1,7 @@
 package name.alexwayfer.preglide.ime
 
 import android.text.InputType
+import name.alexwayfer.preglide.engine.layout.KeyAction
 import name.alexwayfer.preglide.engine.layout.Language
 import name.alexwayfer.preglide.engine.layout.Page
 import org.junit.Assert.assertEquals
@@ -79,6 +80,71 @@ class FieldSessionTest {
 
         session.selectionChanged(7, 3)
         assertEquals(3 to 7, session.selectionStart to session.selectionEnd)
+    }
+
+    @Test
+    fun aCommaTakesTheAutomaticSpaceAfterReopeningTheSameField() {
+        val inputType = bench.field.inputType
+        session.start(inputType, 0, 0)
+        bench.typing.chose("привет")
+        bench.reported()
+
+        session.finish(finishingInput = false)
+        session.start(inputType, 7, 7, sameInput = true)
+        bench.press(KeyAction.Letter(','))
+
+        assertEquals("привет, ", bench.field.text)
+    }
+
+    @Test
+    fun reopeningADifferentFieldDoesNotClaimItsSpace() {
+        val inputType = bench.field.inputType
+        session.start(inputType, 0, 0)
+        bench.typing.chose("привет")
+        bench.reported()
+
+        session.finish(finishingInput = false)
+        session.start(inputType, 7, 7)
+        bench.press(KeyAction.Letter(','))
+
+        assertEquals("привет ,", bench.field.text)
+    }
+
+    @Test
+    fun typingOverASelectedCapitalizedWordKeepsTheCapital() {
+        val inputType = bench.field.inputType
+        bench.field.text = "из "
+        session.start(inputType, 3, 3)
+        bench.field.selected = "Москвы"
+        session.selectionChanged(9, 3)
+
+        bench.type("казани")
+
+        assertEquals("из Казани", bench.field.text)
+    }
+
+    @Test
+    fun glidingOverASelectedCapitalizedWordKeepsTheCapital() {
+        bench.field.text = "ну «"
+        bench.field.after = "»"
+        bench.field.selected = "Здравствуй"
+        session.start(bench.field.inputType, 4, 14)
+
+        bench.glide("привет")
+
+        assertEquals("ну «Привет", bench.field.text)
+        assertEquals("»", bench.field.after)
+    }
+
+    @Test
+    fun aSelectionThatEndsInsideAWordDoesNotTurnOnShift() {
+        bench.field.text = "из "
+        session.start(bench.field.inputType, 3, 3)
+        bench.field.selected = "Мос"
+        bench.field.after = "квы"
+        session.selectionChanged(3, 6)
+
+        assertEquals(ShiftState.Off, keyboard.shift)
     }
 
     @Test

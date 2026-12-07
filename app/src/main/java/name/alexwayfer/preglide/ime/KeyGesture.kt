@@ -32,8 +32,14 @@ internal class KeyTouch {
     var cursorMode by mutableStateOf(false)
 }
 
-/** The [trail] a glide that starts on a key draws, and what gets the finger's whole path, in the window, [onLift]. */
-internal class GlideStart(val trail: GlideTrail, val onLift: (List<Offset>) -> Unit)
+/** The [trail] a glide draws, who can follow its points from [onStart], and who hears [onLift] or [onCancel]. */
+internal class GlideStart(
+    val trail: GlideTrail,
+    val wordBreaks: () -> Boolean = { false },
+    val onStart: () -> ((Offset) -> Unit)? = { null },
+    val onCancel: () -> Unit = {},
+    val onLift: (List<Offset>) -> Unit,
+)
 
 /**
  * What a touch of a key or an emoji's cell works on: the [touch] it shows, the [geometry] that places it in the
@@ -196,11 +202,11 @@ private suspend fun AwaitPointerEventScope.trackOption(
 internal enum class Press { Tap, Hold, Cancelled, Glide }
 
 /** How far the finger must go from where it came down for a glide, in widths of the key it came down on. */
-private const val GLIDE_START = 0.5f
+private const val GLIDE_START = 0.7f
 
 /**
- * How far, in pixels, a finger must go from where it came down on a key [keyWidth] pixels wide to glide: half a key
- * away, farther than a tap rolls.
+ * How far, in pixels, a finger must go from where it came down on a key [keyWidth] pixels wide to glide, farther
+ * than a tap may roll as the finger lifts.
  */
 internal fun glideDistance(keyWidth: Int): Float = keyWidth * GLIDE_START
 
@@ -215,8 +221,7 @@ private suspend fun AwaitPointerEventScope.awaitPressOrGlide(down: PointerInputC
     withTimeoutOrNull(LONG_PRESS_MS) { awaitTapOrGlide(down, glideDistance(keyWidth)) } ?: Press.Hold
 
 /**
- * Waits for the finger [down] to lift, or to glide away, farther than [distance] pixels: half the key's width for
- * a key's glide (see [glideDistance]).
+ * Waits for the finger [down] to lift, or to glide away, farther than [distance] pixels (see [glideDistance]).
  */
 internal suspend fun AwaitPointerEventScope.awaitTapOrGlide(down: PointerInputChange, distance: Float): Press {
     var press: Press? = null
@@ -242,19 +247,24 @@ private suspend fun AwaitPointerEventScope.followGlide(
     toWindow: (Offset) -> Offset,
 ) {
     val trail = glide.trail
-    trail.start(toWindow(down.position))
+    val onPoint = glide.onStart()
+    val start = toWindow(down.position)
+    trail.start(start, down.uptimeMillis)
+    onPoint?.invoke(start)
+    // The move that started the glide can already be over the space bar.
+    currentEvent.changes.firstOrNull { it.id == down.id }?.let { trail.record(it, toWindow, onPoint) }
     var lifted = false
     try {
         while (!lifted) {
             val change = awaitFinger(down.id) ?: break
-            // The points between events too, so a fast finger draws a smooth line.
-            for (point in change.historical) trail.move(toWindow(point.position))
-            trail.move(toWindow(change.position))
-            change.consume()
+            trail.record(change, toWindow, onPoint)
             lifted = !change.pressed
         }
     } finally {
-        if (!lifted) trail.cancel()
+        if (!lifted) {
+            trail.cancel()
+            glide.onCancel()
+        }
     }
     if (lifted) glide.onLift(trail.lift())
 }

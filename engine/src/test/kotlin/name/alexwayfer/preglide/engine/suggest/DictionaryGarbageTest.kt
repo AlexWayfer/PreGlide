@@ -29,8 +29,47 @@ class DictionaryGarbageTest {
 
     @Test
     fun ordinaryWordsAndAbbreviationsAreNotRejected() {
-        for (word in listOf("", "hello", "пьёт", "объект", "Ын", "э-э", "бдсм", "ВГТРК", "МБОУ", "ЛПНП")) {
+        val valid = listOf(
+            "", "hello", "пьёт", "объект", "Ын", "кое-что", "по-моему", "ха-ха", "Би-би-си",
+            "бдсм", "ВГТРК", "МБОУ", "ЛПНП", "ООО", "СССР", "ЗППП", "длинношеее", "змееед",
+            "кВт", "КоАП", "мАч", "АвтоВАЗ", "МегаФона", "МакГонагалл", "мРНК", "рН", "дБ",
+            "ещё", "вышел", "объём", "подъём", "съесть",
+        )
+        for (word in valid) {
             assertFalse(word, isDictionaryGarbage(word))
+        }
+    }
+
+    @Test
+    fun rejectsMixedCaseMojibakeAndGluedWords() {
+        val corrupted = listOf(
+            "яНМ", "хЯЙЮРЕКХ", "рЬщ", "еЯнбй", "бллЬ", "рсЭрей", "кЬфй", "пЁп",
+            "отзывВаше", "вЕсли", "ИнформацияКомментировать",
+        )
+        for (word in corrupted) {
+            assertTrue(word, isDictionaryGarbage(word))
+        }
+    }
+
+    @Test
+    fun rejectsSingleLetterStuttersAndStretchedWords() {
+        val stuttersAndStretched = listOf(
+            "В-вы", "н-нет", "ч-что", "э-э", "Я-Я", "я-я-я", "П-почему",
+            "нееет", "дааа", "ооочень", "ммм", "ААА",
+        )
+        for (word in stuttersAndStretched) {
+            assertTrue(word, isDictionaryGarbage(word))
+        }
+    }
+
+    @Test
+    fun rejectsConfirmedTyposAndBogusYoSpellings() {
+        val typos = listOf(
+            "ёщё", "еше", "ешё", "вышёл", "обьем", "обьяснить", "подьем", "сьесть",
+            "вообщем", "вобщем", "вобще", "придти", "всетаки", "жё", "ёго", "ищёт", "Ён", "Ёто",
+        )
+        for (word in typos) {
+            assertTrue(word, isDictionaryGarbage(word))
         }
     }
 }

@@ -8,6 +8,7 @@ import name.alexwayfer.preglide.engine.suggest.endsWithMarkBeforeSpace
 import name.alexwayfer.preglide.engine.suggest.fixesSecondCapital
 import name.alexwayfer.preglide.engine.suggest.hyphenSplit
 import name.alexwayfer.preglide.engine.suggest.isNumberEnding
+import name.alexwayfer.preglide.engine.suggest.wordRest
 
 /** How many suggestions the strip above the keys shows. */
 const val STRIP_SLOTS = 3
@@ -28,12 +29,15 @@ fun stripSlots(suggestions: List<String>, typedWord: String? = null): List<Strin
     }
 
 /**
- * The word being typed at the end of [textBefore], the text before the cursor, for the strip to always show as it
- * is, so the user can keep it even when completions or corrections rank higher. Null with nothing typed or for a
- * number's ending, as "го" of "2-го", which is no word (see [isNumberEnding]).
+ * The word the strip lets the user keep, even when completions or corrections rank higher. It starts in [textBefore]
+ * and includes its rest in [textAfter] unless that text belongs to a separate [wordAhead]. Null with nothing typed
+ * or at a number's ending (see [isNumberEnding]).
  */
-fun typedToKeep(textBefore: CharSequence): String? = currentWord(textBefore).takeIf {
-    it.isNotEmpty() && !isNumberEnding(textBefore)
+fun typedToKeep(textBefore: CharSequence, textAfter: CharSequence = "", wordAhead: String? = null): String? {
+    val typed = currentWord(textBefore)
+    if (typed.isEmpty() || isNumberEnding(textBefore)) return null
+    val rest = wordRest(textAfter).takeUnless { it == wordAhead }.orEmpty()
+    return typed + rest
 }
 
 /**

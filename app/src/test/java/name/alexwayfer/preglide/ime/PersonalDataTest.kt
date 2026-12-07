@@ -31,7 +31,7 @@ class PersonalDataTest {
         val withOthers = PersonalData(store, CoroutineScope(now), now) { name ->
             if (name == russian) mapOf("phone" to phone) else emptyMap()
         }
-        store.write(russian, "w\tпривет\t2\t5\t0\n")
+        store.write(russian, listOf("w", "привет", 2, 5, 0).joinToString("\t", postfix = "\n"))
 
         assertEquals(Learned("привет", 3, 9), withOthers.load(russian).learned("привет"))
         assertEquals(emptyList<Learned>(), withOthers.load(EMAILS).all())
@@ -67,7 +67,7 @@ class PersonalDataTest {
         val words = personal.load(russian)
         words.learn("старое", previous = null, time = 1)
         personal.changed(russian)
-        store.write(russian, "w\tновое\t1\t2\t0\n")
+        store.write(russian, listOf("w", "новое", 1, 2, 0).joinToString("\t", postfix = "\n"))
 
         personal.reload()
 

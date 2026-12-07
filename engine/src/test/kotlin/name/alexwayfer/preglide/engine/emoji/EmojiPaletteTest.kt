@@ -50,7 +50,17 @@ class EmojiPaletteTest {
 
     @Test
     fun blankLinesAreSkipped() {
-        assertEquals(listOf(Emoji("😀")), read("=Smileys\n\n😀\n\n").groups[EmojiGroup.Smileys])
+        assertEquals(
+            listOf(Emoji("😀")),
+            read(
+                """
+                =Smileys
+
+                😀
+
+                """.trimIndent(),
+            ).groups[EmojiGroup.Smileys],
+        )
     }
 
     @Test

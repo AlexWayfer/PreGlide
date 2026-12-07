@@ -21,6 +21,10 @@ const val CORRECTION_MARGIN = 5.0
  */
 private const val FEWEST_CORRECTED_LETTERS = 3
 
+private val RUSSIAN_NOUN_ENDINGS = listOf("ами", "ах", "ам", "ом", "ов", "а", "у", "е", "ы", "и")
+private const val RUSSIAN_STEM_FINALS = "бвгджзклмнпрстфхцчшщ"
+private const val I_AFTER = "гкхжчшщ"
+
 /**
  * The word autocorrect puts in place of the word being typed at the end of [textBefore] as the user ends it, or
  * null to leave it as typed: the likeliest of [words], what the strip suggests for it, read as the whole word from
@@ -50,12 +54,53 @@ private fun likelyCorrection(
     val typing = Typing(typed, touches)
     val scorer = WordScorer(model, next, wordContext(textBefore, RANKED_CONTEXT))
     val asTyped = maxOf(scorer.score(typed), UNKNOWN_WORD_SCORE)
-    return words.asSequence()
+    val nounStem = russianNounStem(typed, model)
+    val candidate = words.asSequence()
         .filterNot { foldsTheSame(it, typed) }
+        .filterNot { nounStem != null && startsWithFolded(it, nounStem) }
         .mapNotNull { word -> typing.wholeCostOf(word)?.let { word to scorer.score(word) * exp(-it.toDouble()) } }
         .maxByOrNull { it.second }
         ?.takeIf { it.second >= CORRECTION_MARGIN * asTyped }
         ?.first
+    return candidate ?: accidentalHyphenCorrection(typed, words, model, nounStem)
+}
+
+/**
+ * An unknown word with an accidental hyphen (e.g. "анти-депрессанты") may have a valid solid spelling
+ * ("антидепрессанты") whose dictionary frequency alone falls below the general margin.
+ */
+private fun accidentalHyphenCorrection(
+    typed: String,
+    words: List<String>,
+    model: LanguageModel,
+    nounStem: String?,
+): String? {
+    val known = model.dictionary.frequency(typed) > 0L || model.personal.learned(typed) != null
+    if ('-' !in typed || typed.endsWith('-') || known) return null
+    val target = foldedKey(typed.replace("-", ""))
+    return words.asSequence()
+        .filterNot { nounStem != null && startsWithFolded(it, nounStem) }
+        .firstOrNull { foldedKey(it) == target }
+}
+
+/** A known consonant-final base in a plausible Russian noun form, such as "коммит" in "коммиту". */
+private fun russianNounStem(typed: String, model: LanguageModel): String? {
+    val folded = foldedKey(typed)
+    return RUSSIAN_NOUN_ENDINGS.asSequence()
+        .filter { folded.endsWith(it) }
+        .mapNotNull { russianNounStemBefore(folded, it) }
+        .firstOrNull { model.dictionary.knows(it) || model.personal.learned(it) != null }
+}
+
+private fun russianNounStemBefore(word: String, ending: String): String? {
+    val stem = word.dropLast(ending.length)
+    val last = stem.lastOrNull() ?: return null
+    val validEnding = when (ending) {
+        "и" -> last in I_AFTER
+        "ы" -> last !in I_AFTER
+        else -> true
+    }
+    return stem.takeIf { validEnding && last in RUSSIAN_STEM_FINALS && it.all { char -> char in 'а'..'я' } }
 }
 
 /**

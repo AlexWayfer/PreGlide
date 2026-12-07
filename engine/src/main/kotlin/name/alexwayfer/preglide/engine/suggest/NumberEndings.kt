@@ -54,15 +54,23 @@ private val allEndings: Set<String> = russianEndings.values.flatten().toSet()
 internal fun numberKind(digits: String): String = when {
     digits.length == YEAR_DIGITS -> YEAR
     digits.takeLast(2).toInt() in teens -> TEEN
-    else -> digits.takeLast(1)
+    else -> digits.last().digitToInt().toString()
+}
+
+/** The kind of number right before the ending at the cursor, including an ending yet to be typed. */
+fun numberKindBefore(textBefore: CharSequence): String? {
+    if (!isNumberEnding(textBefore)) return null
+    val hyphen = textBefore.length - currentWord(textBefore).length - 1
+    val digits = textBefore.subSequence(0, hyphen).takeLastWhile(Char::isDigit)
+    return numberKind(digits.toString())
 }
 
 /**
  * Up to [count] endings to suggest in [language] for the number at the end of [textBefore], the text before the
  * cursor, when what is typed there is a number's ending (see [isNumberEnding]): the ones that start as typed, the
- * most frequent after a number of its kind first, and between them the words of [personal] the user typed after a
- * number that start so, the most used first; all cased like what is typed. Russian alone writes them; none
- * otherwise, and none when no ending starts as typed, as then the strip suggests as for any word.
+ * ones the user typed most for its kind first, in corpus order when tied. Between them go the words of [personal]
+ * the user typed after a number that start so, the most used first; all cased like what is typed. Russian alone
+ * writes them; none otherwise, and none when no ending starts as typed, as then the strip suggests as for any word.
  */
 fun numberEndings(
     textBefore: CharSequence,
@@ -70,26 +78,21 @@ fun numberEndings(
     count: Int,
     personal: PersonalWords = PersonalWords(),
 ): List<String> {
+    val kind = if (language == Language.Russian) numberKindBefore(textBefore) else null
+    if (kind == null) return emptyList()
     val typed = currentWord(textBefore)
-    val endings = if (language == Language.Russian && isNumberEnding(textBefore)) endingsOf(textBefore) else emptyList()
-    if (endings.isEmpty()) return emptyList()
-    return interleaved(endings, wordsAfterNumber(personal, typed))
-        .take(count)
-        .map { casedLike(it, typed) }
+    val corpus = (russianEndings.getValue(kind) + russianEndings.getValue(ANY)).distinct()
+    val endings = personal.numberEndingUses.rank(kind, corpus).filter { it.startsWith(typed, ignoreCase = true) }
+    return if (endings.isEmpty()) {
+        emptyList()
+    } else {
+        interleaved(endings, wordsAfterNumber(personal, typed)).take(count).map { casedLike(it, typed) }
+    }
 }
 
-/**
- * The Russian endings for the number at the end of [textBefore], before the ending being typed there, that start as
- * typed, the most frequent after a number of its kind first.
- */
-private fun endingsOf(textBefore: CharSequence): List<String> {
-    val typed = currentWord(textBefore)
-    // The hyphen comes between the number and its ending.
-    val digits = textBefore.subSequence(0, textBefore.length - typed.length - 1).takeLastWhile(Char::isDigit)
-    return (russianEndings.getValue(numberKind(digits.toString())) + russianEndings.getValue(ANY))
-        .distinct()
-        .filter { it.startsWith(typed, ignoreCase = true) }
-}
+/** Whether a kind and ending can be kept in the local history. */
+internal fun knownNumberEnding(kind: String, ending: String): Boolean =
+    kind != ANY && kind in russianEndings && ending in allEndings
 
 /** The words of [personal] the user typed after a number that start like [typed], the most used first. */
 private fun wordsAfterNumber(personal: PersonalWords, typed: String): List<String> =

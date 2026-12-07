@@ -30,25 +30,28 @@ fun hyphenSplit(textBefore: CharSequence): HyphenSplit? {
 fun predictedText(textBefore: CharSequence): CharSequence = hyphenSplit(textBefore)?.spaced ?: textBefore
 
 /**
- * Up to [count] words for [input]'s typed word, which [split] splits at its last hyphen:
+ * Up to [count] words for [input]'s typed word, when [hyphenSplit] splits it at its last hyphen:
  * the whole words the dictionary and the user know that start so, as "кто-нибудь" for "кто-", then the next words
  * after the part before the hyphen that start as the part after it, put on it, as "потихоньку-помаленьку" for
  * "потихоньку-"; all cased like the word typed. [next] is what the prediction model gives for [HyphenSplit.spaced].
  */
 internal fun hyphenSuggestions(
     input: SuggestionInput,
-    split: HyphenSplit,
     model: LanguageModel,
     count: Int,
     next: NextTokens?,
-): List<String> {
+    touches: Touches? = null,
+): List<String>? {
+    val split = hyphenSplit(input.text) ?: return null
     val typed = input.typed
+    val tail = typed.substring(split.head.length)
+    val typing = touches?.takeIf { tail.isNotEmpty() && typed.none(Char::isDigit) }?.let { Typing(typed, it) }
     val after = suggestions(SuggestionInput(split.spaced, input.preferCapital), model, count, next)
         .map { split.head + it }
     val particles = particleCompletions(typed, split.head)
     // Even a known -с follows -то when both particles fit.
     val defer = particles.lastOrNull().takeIf { particles.size == 2 }
-    val completed = completions(model, typed, count, typing = null, preferCapital = input.preferCapital)
+    val completed = completions(model, typed, count, typing = typing, preferCapital = input.preferCapital)
     val ordered = if (input.preferCapital) capitalWordsFirst(completed, typed, model.personal) else completed
     val known = ordered.filterNot {
         defer != null && it.equals(defer, ignoreCase = true)

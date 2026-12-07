@@ -9,7 +9,7 @@ import java.sql.ResultSet
 import kotlin.time.measureTime
 
 /** Where a sentence ends: after its end mark and any closing quotes, at a line break, or at a quote after a colon. */
-const val SENTENCE_BREAK = "[.!?…][\"»”)]*\\s+|\\n|:\\s*[«\"„“]"
+const val SENTENCE_BREAK = """[.!?…]["»”)]*\s+|\n|:\s*[«"„“]"""
 
 /** A word: letters of any language, joined by a hyphen or an apostrophe. A corpus's own pattern picks its words. */
 const val WORD_PATTERN = "\\p{L}+([-']\\p{L}+)*"

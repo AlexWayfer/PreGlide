@@ -16,6 +16,7 @@ class EmojiChoice(
     fun choose(emoji: String) = glideTyping.afterGlides.whenRead {
         suggestions.log.awaitStrip(StripTrigger.Choice)
         keyboard.showing.typed()
+        if (glideTyping.bringsBackWords) suggestions.glides.passOver() else suggestions.glides.forget()
         // An emoji is no word: the next word is learned after none, as after a mark.
         learning.beforeTyping(emoji.first())
         val edit = emojiEdit(field.textBeforeCursor(TEXT_BEFORE_CURSOR) ?: "", emoji, field.textAfterCursor(1) ?: "")

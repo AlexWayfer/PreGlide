@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import name.alexwayfer.preglide.engine.layout.Language
 import name.alexwayfer.preglide.engine.layout.Page
 
-class KeyboardState {
+class KeyboardState(private val shiftLog: ((String) -> Unit)? = null) {
     /**
      * The language of the letters. Switching it shows them and turns off caps lock.
      * A keypad stays, as its field takes no letters.
@@ -17,7 +17,7 @@ class KeyboardState {
         set(value) {
             if (value != shownLanguage) {
                 if (!page.keypad) page = Page.Letters
-                if (shift == ShiftState.Locked) shift = ShiftState.Off
+                if (shift == ShiftState.Locked) setShift(ShiftState.Off, "languageChanged")
                 languageSwiped = swipingLanguage
                 swipingLanguage = null
             }
@@ -52,7 +52,44 @@ class KeyboardState {
     /** Whether a char was typed since the keyboard left the letters: the next space then returns to them. */
     private var symbolTyped = false
 
-    var shift by mutableStateOf(ShiftState.Off)
+    private var keyShift by mutableStateOf(ShiftState.Off)
+    var shift: ShiftState
+        get() = keyShift
+        set(value) = setShift(value, "assignment")
+
+    internal var manualShift = false
+        private set
+
+    internal fun pressShift() = setManualShift(shift.next(), "shift-press")
+
+    internal fun restoreManualShift() = setManualShift(shiftAfterCapitalErased(shift), "shift-restore")
+
+    internal fun setShift(next: ShiftState, source: String) {
+        val before = keyShift
+        val wasManual = manualShift
+        keyShift = next
+        manualShift = false
+        if (before != next || wasManual) {
+            shiftLog?.invoke("shift-change source=$source from=$before to=$next manualFrom=$wasManual manualTo=false")
+        }
+    }
+
+    private fun setManualShift(next: ShiftState, event: String) {
+        val before = shift
+        keyShift = next
+        manualShift = next == ShiftState.Once
+        shiftLog?.invoke("$event from=$before to=$next")
+    }
+
+    /** The visual shift of the stroke under the finger or awaiting its final read. */
+    internal var glideWordShift by mutableStateOf<GlideWordShift?>(null)
+
+    internal val shownShift: ShiftState
+        get() = if (shift == ShiftState.Once && glideWordShift?.crossedSpace == true) ShiftState.Off else shift
+
+    internal fun clearGlideWordShift(stroke: GlideWordShift?) {
+        if (glideWordShift === stroke) glideWordShift = null
+    }
 
     /** The words to finish the one being typed, the best first. */
     var suggestions by mutableStateOf(emptyList<String>())
@@ -92,6 +129,9 @@ class KeyboardState {
      * word in the text, so a tap reads as a swap. Null otherwise.
      */
     var glidedWord by mutableStateOf<String?>(null)
+
+    /** The phrase a stroke may mean, shown until the stroke is read or canceled. */
+    var glidePhrase by mutableStateOf<StripContent.GlidePhrase?>(null)
 
     /**
      * Counts the times the strip turned to the words likely after a glided word (see [GlideStrip]) or a word picked
@@ -140,7 +180,12 @@ class KeyboardState {
     val showing = KeyboardShowing()
 
     /** What a key with [char] types now. Shift applies to letters only: on a symbols page π stays π. */
-    fun typed(char: Char): Char = if (shift != ShiftState.Off && page == Page.Letters) char.uppercaseChar() else char
+    fun typed(char: Char): Char = letterCase(char, shift)
+
+    internal fun shownLetter(char: Char): Char = letterCase(char, shownShift)
+
+    private fun letterCase(char: Char, case: ShiftState): Char =
+        if (case != ShiftState.Off && page == Page.Letters) char.uppercaseChar() else char
 
     /**
      * Notes that a key typed [char]. On a symbols page a space or a line break after a typed char returns to the
@@ -159,9 +204,16 @@ class KeyboardState {
     fun keepsTyped(word: String): Boolean = word == typedWord
 }
 
+internal class GlideWordShift {
+    var crossedSpace by mutableStateOf(false)
+}
+
 /** What the strip above the keys shows. */
 sealed interface StripContent {
     data object Suggestions : StripContent
+
+    /** A live preview uses the whole strip while a stroke spans several words. */
+    class GlidePhrase(val text: String) : StripContent
 
     /** The dictionary is loading: the strip says so rather than stay blank. */
     data object Loading : StripContent
@@ -199,12 +251,14 @@ sealed interface StripContent {
  */
 fun stripContent(state: KeyboardState): StripContent {
     val removing = state.removing
+    val phrase = state.glidePhrase
     val empty = showsNoWord(state)
     val clip = state.clip?.takeIf { (empty || state.fieldStart) && takesClip(it.clip, state.fieldContentTypes) }
     return when {
         removing != null -> StripContent.Removing(removing)
         state.clipboardOpen -> if (state.clearing) StripContent.Clearing else StripContent.Clipboard
         state.emoji.open -> if (state.emoji.searching) StripContent.EmojiSearch else StripContent.Emoji
+        phrase != null -> phrase
         clip != null -> StripContent.Clip(clip)
         state.loading && state.suggestions.isEmpty() -> StripContent.Loading
         empty -> StripContent.Empty

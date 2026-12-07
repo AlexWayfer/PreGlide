@@ -1,6 +1,7 @@
 package name.alexwayfer.preglide.ime
 
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import kotlinx.coroutines.CoroutineScope
 import name.alexwayfer.preglide.engine.layout.KeyAction
 import name.alexwayfer.preglide.engine.layout.Language
@@ -29,7 +30,7 @@ class AutocorrectTest {
         /** What follows the cursor, which stays after it. */
         var after = ""
         override var inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-        override val imeOptions = 0
+        override var imeOptions = 0
 
         override fun textBeforeCursor(length: Int): CharSequence = text.takeLast(length)
 
@@ -52,8 +53,16 @@ class AutocorrectTest {
     private val models = LanguageModels(CoroutineScope(now), now) { model }
     private val keyboard = KeyboardState()
     private var corrects = true
-    private val suggestions =
-        WordSuggestions(keyboard, field, KeyboardWork(CoroutineScope(now), now), WordSources(models), { corrects })
+    private val trace = mutableListOf<String>()
+    private val journal = mutableListOf<String>()
+    private val suggestions = WordSuggestions(
+        keyboard,
+        field,
+        KeyboardWork(CoroutineScope(now), now),
+        WordSources(models),
+        corrects = { corrects },
+        lines = TypingLines(line = trace::add, summary = journal::add),
+    )
     private val learning = Learning(
         field,
         language = { Language.Russian },
@@ -148,6 +157,29 @@ class AutocorrectTest {
 
         assertEquals("привет", keyboard.correction)
         assertEquals("привет", keyboard.suggestions.first())
+    }
+
+    @Test
+    fun appliedCorrectionsTraceBothWordsAndTheSeparatorLocally() {
+        type("Как пртвет")
+        assertFalse(trace.any { it.startsWith("Autocorrect ") })
+
+        type(" пртвет,")
+
+        assertEquals(
+            listOf("Autocorrect on ' ': пртвет → привет", "Autocorrect on ',': пртвет → привет"),
+            trace.filter { it.startsWith("Autocorrect ") },
+        )
+        assertFalse(journal.any { "пртвет" in it || "привет" in it })
+    }
+
+    @Test
+    fun aCorrectionInAPrivateFieldIsAppliedWithoutTracingTheWords() {
+        field.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        type("Как пртвет ")
+
+        assertEquals("Как привет ", field.text)
+        assertFalse(trace.any { it.startsWith("Autocorrect ") })
     }
 
     @Test

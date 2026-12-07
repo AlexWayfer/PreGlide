@@ -100,6 +100,37 @@ class KeyHapticsTest {
         assertNotEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
     }
 
+    @Test
+    fun aGlideBoundaryUsesThePredefinedClickEvenAtACustomStrength() {
+        val motor = vibrator()
+        KeyHaptics(view(), motor) { Vibration(on = true, strength = strongest) }.glideBoundary()
+        assertEquals(VibrationEffect.EFFECT_CLICK, shadowOf(motor).effectId)
+    }
+
+    @Test
+    fun aGlideBoundaryFallsBackToTheSystemKeyClickWithoutAMotor() {
+        val view = view()
+        KeyHaptics(view, null) { Vibration.System }.glideBoundary()
+        assertEquals(HapticFeedbackConstants.KEYBOARD_PRESS, shadowOf(view).lastHapticFeedbackPerformed())
+    }
+
+    @Test
+    fun turningOffVibrationAlsoSilencesGlideBoundaries() {
+        val motor = vibrator()
+        KeyHaptics(view(), motor) { Vibration(on = false, strength = strongest) }.glideBoundary()
+        assertFalse(shadowOf(motor).isVibrating)
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun aGlideBoundaryUsesSystemTouchFeedbackOnOlderAndroid() {
+        val motor = vibrator()
+        val view = view()
+        KeyHaptics(view, motor) { Vibration.System }.glideBoundary()
+        assertFalse(shadowOf(motor).isVibrating)
+        assertEquals(HapticFeedbackConstants.KEYBOARD_PRESS, shadowOf(view).lastHapticFeedbackPerformed())
+    }
+
     private fun view() = View(ApplicationProvider.getApplicationContext())
 
     private fun vibrator(): Vibrator =

@@ -2,6 +2,7 @@ package name.alexwayfer.preglide.ime
 
 import name.alexwayfer.preglide.engine.layout.KeyAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -28,6 +29,30 @@ class GlideShiftTest {
     }
 
     @Test
+    fun theJournalDistinguishesAShiftPressFromAnAutomaticCapital() {
+        bench.session.start(bench.field.inputType, 0, 0)
+        bench.glide("привет")
+        bench.press(KeyAction.Shift)
+        bench.glide("как")
+
+        assertTrue(bench.glideStages.any { "cause=automaticShift" in it })
+        assertTrue(bench.glideStages.any { it == "shift-press from=Off to=Once" })
+        assertTrue(bench.glideStages.any { "cause=manualShift" in it })
+    }
+
+    @Test
+    fun theJournalShowsWhatClearedManualShiftBeforeTheNextPress() {
+        bench.session.start(bench.field.inputType, 0, 0)
+        bench.type("ну ")
+        bench.press(KeyAction.Shift)
+        bench.session.selectionChanged(0, 1)
+
+        assertTrue(bench.glideStages.any {
+            it == "shift-change source=selectionChanged from=Once to=Off manualFrom=true manualTo=false"
+        })
+    }
+
+    @Test
     fun aGlidedWordTypedWithoutShiftLeavesTheShiftToTheField() {
         bench.session.start(bench.field.inputType, 0, 0)
         bench.type("ну ")
@@ -39,10 +64,16 @@ class GlideShiftTest {
     }
 
     @Test
-    fun theShiftAfterAnErasedGlideIsTheWordsOneLetterShiftOrTheFieldsWish() {
-        assertEquals(ShiftState.Once, shiftAfterGlideErased(ShiftState.Once, wanted = ShiftState.Off))
-        assertEquals(ShiftState.Off, shiftAfterGlideErased(ShiftState.Off, wanted = ShiftState.Off))
-        assertEquals(ShiftState.Once, shiftAfterGlideErased(ShiftState.Off, wanted = ShiftState.Once))
-        assertEquals(ShiftState.Locked, shiftAfterGlideErased(ShiftState.Locked, wanted = ShiftState.Locked))
+    fun automaticShiftIsNotRestoredWhenAGlideIsErasedMidSentence() {
+        bench.session.start(bench.field.inputType, 0, 0)
+        bench.type("ну ")
+        bench.keyboard.shift = ShiftState.Once
+        bench.glide("привет")
+        assertEquals("Ну Привет", bench.field.text)
+
+        bench.press(KeyAction.Backspace)
+        bench.glide("как")
+
+        assertEquals("Ну как", bench.field.text)
     }
 }

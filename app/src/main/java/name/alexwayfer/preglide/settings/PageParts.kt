@@ -11,12 +11,17 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -36,10 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import name.alexwayfer.preglide.R
 
 /**
@@ -74,6 +81,21 @@ fun PageHeader(title: String, onBack: () -> Unit) {
     }
 }
 
+/** A scrolling page with an inset header and rows that reach the screen edges. */
+@Composable
+internal fun SettingsListPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    TryScaffold { padding ->
+        Column(
+            Modifier.fillMaxSize().scrollingPage(padding, rememberScrollState(), LocalLayoutDirection.current)
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp)) { PageHeader(title, onBack) }
+            Column(content = content)
+        }
+    }
+}
+
 /**
  * A row that turns a setting on or off: its [icon], if any, [title], a [hint] of what it does, and a switch. The
  * whole row toggles, as list rows do. A row not [enabled], whose setting another one makes moot, grays out and does
@@ -90,7 +112,6 @@ fun SwitchEntry(
 ) {
     ListItem(
         leadingContent = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
-        headlineContent = { Text(title) },
         supportingContent = { Text(hint) },
         // The row toggles; the switch only shows it, so a tap is not read twice.
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
@@ -99,7 +120,7 @@ fun SwitchEntry(
             .fillMaxWidth()
             .grayedOut(enabled)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-    )
+    ) { Text(title) }
 }
 
 /**
@@ -111,14 +132,13 @@ fun RadioEntry(title: String, hint: String, selected: Boolean, enabled: Boolean 
     ListItem(
         // The row selects; the button only shows it, so a tap is not read twice.
         leadingContent = { RadioButton(selected = selected, onClick = null) },
-        headlineContent = { Text(title) },
         supportingContent = { Text(hint) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
             .grayedOut(enabled)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-    )
+    ) { Text(title) }
 }
 
 /** Material's look of a disabled control's content. */
@@ -139,7 +159,6 @@ private fun Modifier.grayedOut(enabled: Boolean): Modifier {
 fun ActionEntry(@DrawableRes icon: Int, title: String, hint: String, onClick: () -> Unit) {
     ListItem(
         leadingContent = { Icon(painterResource(icon), contentDescription = null) },
-        headlineContent = { Text(title) },
         supportingContent = {
             AnimatedContent(hint, transitionSpec = { fadeIn() togetherWith fadeOut() }) { Text(it) }
         },
@@ -147,7 +166,7 @@ fun ActionEntry(@DrawableRes icon: Int, title: String, hint: String, onClick: ()
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick),
-    )
+    ) { Text(title) }
 }
 
 /**
@@ -179,7 +198,6 @@ fun PageEntry(@DrawableRes icon: Int, title: String, hint: String, onOpen: () ->
 fun PageEntry(leading: @Composable () -> Unit, title: String, hint: String, onOpen: () -> Unit) {
     ListItem(
         leadingContent = leading,
-        headlineContent = { Text(title) },
         supportingContent = {
             AnimatedContent(hint, transitionSpec = { fadeIn() togetherWith fadeOut() }) { Text(it) }
         },
@@ -188,5 +206,5 @@ fun PageEntry(leading: @Composable () -> Unit, title: String, hint: String, onOp
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onOpen),
-    )
+    ) { Text(title) }
 }

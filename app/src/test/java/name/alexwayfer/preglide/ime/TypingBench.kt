@@ -16,18 +16,20 @@ internal class TypingBench(text: String = "", learns: Boolean = true) {
     val starts = mutableListOf<String>()
 
     var language = Language.Russian
-    val field = Typist(text)
+    val field: Typist = Typist(text) { learner }
     val learner = TypingLearner(field, Recorder(learns)) { language }
 
     /** A field with a cursor, edited the way the keyboard edits it, telling the learner as the keyboard does. */
-    inner class Typist(var text: String) : SuggestionField {
+    class Typist(var text: String, private val learnerOf: () -> TypingLearner) : SuggestionField {
+        private val learner: TypingLearner get() = learnerOf()
         var cursor = text.length
+        private var selectionEnd: Int? = null
         override val inputType = InputType.TYPE_CLASS_TEXT
         override val imeOptions = 0
 
         override fun textBeforeCursor(length: Int): CharSequence = text.substring(0, cursor).takeLast(length)
 
-        override fun textAfterCursor(length: Int): CharSequence = text.substring(cursor).take(length)
+        override fun textAfterCursor(length: Int): CharSequence = text.substring(selectionEnd ?: cursor).take(length)
 
         override fun replace(deleteBefore: Int, text: String, deleteAfter: Int) {
             this.text = this.text.substring(0, cursor - deleteBefore) + text + this.text.substring(cursor + deleteAfter)
@@ -56,6 +58,16 @@ internal class TypingBench(text: String = "", learns: Boolean = true) {
             learner.chose(word, cursor, kept)
             val edit = pick(text.substring(0, cursor), word)
             replace(edit.deleteBefore, edit.text)
+            learner.updated(cursor, ours = true)
+        }
+
+        fun replaceSelection(start: Int, end: Int, replacement: String) {
+            moveTo(start)
+            selectionEnd = end
+            learner.beforeEdit(start, selectionEnd = end)
+            text = text.replaceRange(start, end, replacement)
+            cursor = start + replacement.length
+            selectionEnd = null
             learner.updated(cursor, ours = true)
         }
 
@@ -102,6 +114,11 @@ internal class TypingBench(text: String = "", learns: Boolean = true) {
         override fun unlearn(use: LearnedUse) {
             events += "-${use.spelling}${mark(use.kept)}${tag(use.language)}${after(use.context)}"
             if (use.beganField) starts += "-${use.spelling}"
+        }
+
+        override fun moveGlideContext(use: LearnedUse, context: List<String>): LearnedUse {
+            events += "~${use.spelling}: ${use.context.joinToString(" ")} → ${context.joinToString(" ")}"
+            return use.copy(context = context)
         }
 
         override fun learnNext(word: String, context: List<String>, language: Language) {

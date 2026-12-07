@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +56,7 @@ import name.alexwayfer.preglide.engine.layout.KeyTap
 import name.alexwayfer.preglide.engine.layout.KeyboardLayout
 import name.alexwayfer.preglide.engine.layout.Language
 import name.alexwayfer.preglide.engine.layout.Page
+import name.alexwayfer.preglide.settings.GlideSettings.Companion.DIM_PREVIOUS_WORDS_DEFAULT
 import name.alexwayfer.preglide.ui.theme.isPreGlideDark
 import java.util.Locale
 
@@ -85,6 +85,8 @@ fun KeyboardView(
     onSettings: () -> Unit,
     glides: GlideListener? = null,
     space: SpaceBar? = null,
+    glideThroughSpace: Boolean = false,
+    dimPreviousGlideWords: Boolean = DIM_PREVIOUS_WORDS_DEFAULT,
 ) {
     val shownLook = flowing(look)
     val layout = KeyboardLayout.of(state.language, state.page)
@@ -92,26 +94,24 @@ fun KeyboardView(
     var keysBounds by remember { mutableStateOf(Rect.Zero) }
     val trail = remember { GlideTrail() }
     val searching = state.emoji.searching
-    val currentGlides by rememberUpdatedState(glides.takeUnless { searching })
+    val currentGlides = glides.takeUnless { searching }
     // While the emoji search shows, backspace erases its words, not the field's.
     val keysBackspace = remember(searching, backspace) { if (searching) QueryBackspace(state.emoji) else backspace }
     // And the space bar types into it, rather than moving the field's cursor.
     val keysSpace = if (searching) space?.copy(cursor = null) else space
     val erase = remember(onKey, backspace) { StripErase({ onKey(KeyAction.Backspace, false, null) }, backspace) }
     val stripRow: @Composable () -> Unit = {
-        SuggestionStrip(state, shownLook.stripHeight, onSuggestion, onRemove, clipboard, emoji, erase, onSettings)
+        SuggestionStrip(
+            state, shownLook.stripHeight, onSuggestion, onRemove, clipboard, emoji, erase, onSettings,
+            dimPreviousGlideWords = dimPreviousGlideWords,
+        )
     }
     // Without the strip, the panels show its row of their own, and the symbols' key offers its buttons.
     val ownRows = !look.strip
     val menu = remember(look.strip, searching, clipboard, onSettings) {
         keysMenu(look.strip, searching, clipboard::open, onSettings)
     }
-    // The glide's handlers are remembered once: they read the look as it is when the finger goes.
-    val currentLook by rememberUpdatedState(shownLook)
-    val glideOn = { path: List<Offset> -> lettersGlide(path, keysBounds, currentLook, state.language) }
-    val glideStart = remember(trail) { GlideStart(trail) { path -> currentGlides?.glided(glideOn(path)) } }
-    TrailFrames(trail)
-    TrailPreviews(trail) { path -> currentGlides?.preview(glideOn(path)) }
+    val glideStart = rememberGlideInput(trail, state, shownLook, currentGlides, glideThroughSpace) { keysBounds }
     NavigationButtonsFollow(isPreGlideDark())
     Column(
         Modifier
@@ -146,7 +146,6 @@ fun KeyboardView(
         }
     }
 }
-
 
 @Composable
 internal fun KeyView(
@@ -203,6 +202,14 @@ internal fun KeyView(
             if (action == KeyAction.Space) {
                 SpaceFace(state, layout, touch, showsLanguageArrows(space?.gestures, state.otherLanguages, page.keypad))
                 SpaceHint(space, touch.pressed, look, Modifier.align(Alignment.TopEnd))
+                CornerIcon(
+                    R.drawable.ic_swipe,
+                    shown = glide?.wordBreaks?.invoke() == true,
+                    touch.pressed,
+                    look,
+                    Modifier.align(Alignment.TopStart),
+                    atStart = true,
+                )
             } else {
                 KeyFace(action, state, page, touch.pressed)
             }
@@ -302,7 +309,7 @@ internal fun descriptionRes(action: KeyAction): Int? = when (action) {
 @DrawableRes
 internal fun icon(action: KeyAction, state: KeyboardState, page: Page = state.page): Int? = when (action) {
     KeyAction.Space -> R.drawable.ic_key_space.takeIf { page.keypad }
-    KeyAction.Shift -> when (state.shift) {
+    KeyAction.Shift -> when (state.shownShift) {
         ShiftState.Off -> R.drawable.ic_key_shift
         ShiftState.Once -> R.drawable.ic_key_shift_once
         ShiftState.Locked -> R.drawable.ic_key_shift_locked
@@ -315,7 +322,7 @@ internal fun icon(action: KeyAction, state: KeyboardState, page: Page = state.pa
 }
 
 internal fun label(action: KeyAction, state: KeyboardState): String = when (action) {
-    is KeyAction.Letter -> state.typed(action.char).toString()
+    is KeyAction.Letter -> state.shownLetter(action.char).toString()
     // Drawn as icons.
     KeyAction.Shift, KeyAction.Backspace, KeyAction.Enter, KeyAction.Emoji -> ""
     KeyAction.Space -> spaceLabel(state.language)

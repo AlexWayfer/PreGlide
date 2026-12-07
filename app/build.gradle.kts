@@ -1,5 +1,6 @@
 import java.util.Properties
 import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.HostTestBuilder
 import dev.detekt.gradle.Detekt
 import org.gradle.api.tasks.compile.JavaCompile
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
@@ -17,7 +18,9 @@ val premiumSources = file("src/premium").isDirectory
 android {
     namespace = "name.alexwayfer.preglide"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -27,7 +30,7 @@ android {
         targetSdk = 37
         // One counter for both editions: they share the application ID and install over each other, and
         // Android refuses a lower code. Every release of either edition raises it; each edition names its own version.
-        versionCode = 9
+        versionCode = 11
 
         // Phones only, 64-bit and 32-bit ARM: some still run 32-bit Android. The x86 emulator is not needed yet.
         ndk {
@@ -41,14 +44,14 @@ android {
     productFlavors {
         create("free") {
             dimension = "tier"
-            versionName = "1.1.1"
+            versionName = "1.2.0"
             buildConfigField("boolean", "PREMIUM", "false")
         }
         if (premiumSources) {
             create("premium") {
                 dimension = "tier"
                 isDefault = true
-                versionName = "1.1.0"
+                versionName = "1.1.1"
                 buildConfigField("boolean", "PREMIUM", "true")
             }
         }
@@ -86,6 +89,7 @@ android {
         // Keep release optimization and the installed debug app's identity, signing key, and data.
         create("optimizedDebug") {
             initWith(getByName("release"))
+            isDefault = true
             matchingFallbacks += "release"
             isDebuggable = false
             applicationIdSuffix = ".debug"
@@ -126,6 +130,7 @@ android {
         noCompress += "tflite"
     }
     lint {
+        checkDependencies = true
         // Chromebooks are not a target, so their x86_64 ABI is left out on purpose.
         disable += "ChromeOsAbiSupport"
     }
@@ -146,6 +151,9 @@ fun nameApkForItsEdition(variant: ApplicationVariant, suffix: String = "") {
 }
 
 androidComponents {
+    beforeVariants(selector().withBuildType("optimizedDebug")) {
+        it.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
     onVariants(selector().withBuildType("release")) { nameApkForItsEdition(it) }
     onVariants(selector().withBuildType("optimizedDebug")) { nameApkForItsEdition(it, "-optimized-debug") }
 }

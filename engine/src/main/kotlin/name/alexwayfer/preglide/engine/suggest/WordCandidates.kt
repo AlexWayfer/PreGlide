@@ -104,3 +104,36 @@ fun PersonalWords.undoOccurrence(word: String, context: List<String>, kept: Bool
         }
     }
 }
+
+/** Removes the recorded use, including when multiple occurrences of the same word are still pending. */
+fun PersonalWords.undoRecentOccurrence(use: WordOccurrence) {
+    val key = keyOf(use.spelling)
+    val pending = candidates.pending[key]
+    if (pending != null) {
+        pending.removeAll { it === use }
+        if (pending.isEmpty()) candidates.pending.remove(key)
+    } else if (words[key] != null) {
+        unlearn(use.spelling, use.context, use.kept)
+        if (use.beganField) starts.unlearn(use.spelling)
+        // Other uses remain learned. The original promotion can no longer be undone as a group.
+        candidates.promoted.remove(key)
+    }
+}
+
+/** Moves only the next-word counts of an occurrence, leaving its word and field-start counts alone. */
+fun PersonalWords.moveRecentOccurrence(use: WordOccurrence, context: List<String>): WordOccurrence {
+    if (use.context == context) return use
+    val key = keyOf(use.spelling)
+    val updated = use.copy(context = context)
+    val pending = candidates.pending[key]
+    if (pending != null) {
+        val index = pending.indexOfFirst { it === use }
+        if (index >= 0) pending[index] = updated
+    } else if (words[key] != null) {
+        learnNext(use.spelling, context, use.time, previous = use.context)
+        candidates.promoted[key]?.let { uses ->
+            candidates.promoted[key] = uses.map { if (it === use) updated else it }
+        }
+    }
+    return updated
+}

@@ -52,9 +52,56 @@ class NumberEndingsTest {
     }
 
     @Test
+    fun learnedEndingsCanComeFromAnotherKindsCorpus() {
+        val personal = PersonalWords()
+        personal.learnNumberEnding("3", "му")
+        personal.learnNumberEnding("3", "Х")
+        personal.learn("комнатная", AFTER_NUMBER, 0)
+
+        assertEquals(listOf("х", "комнатная", "му"), numberEndings("3-", Language.Russian, 3, personal))
+        assertEquals(listOf("МУ"), numberEndings("3-МУ", Language.Russian, 3, personal))
+        personal.unlearnNumberEnding("3", "му")
+        assertEquals(emptyList<String>(), numberEndings("3-му", Language.Russian, 3, personal))
+    }
+
+    @Test
+    fun numberEndingsAreLocalAndReloadWithTheirProfile() {
+        val personal = PersonalWords()
+        personal.learnNumberEnding("4", "ю")
+        val stored = buildString { personal.writeLocal(this) }
+        assertEquals("", sharedWordText(stored))
+
+        val loaded = readLocalWords(stored.lineSequence())
+        val active = PersonalWords()
+        active.replaceWith(loaded)
+        loaded.unlearnNumberEnding("4", "ю")
+
+        assertEquals(listOf("ю", "й", "го"), numberEndings("4-", Language.Russian, 3, active))
+        assertEquals(listOf("й", "го", "х"), numberEndings("4-", Language.Russian, 3, loaded))
+        active.replaceWith(PersonalWords())
+        assertEquals(listOf("й", "го", "х"), numberEndings("4-", Language.Russian, 3, active))
+    }
+
+    @Test
+    fun invalidLocalEndingRowsAreIgnored() {
+        val stored = sequenceOf(
+            "# local candidates",
+            listOf("ending", "4", "ю", "0").joinToString("\t"),
+            "ending\t4\tя",
+            listOf("ending", "4", "слово", "2").joinToString("\t"),
+            listOf("ending", "any", "ю", "2").joinToString("\t"),
+            listOf("ending", "42", "ю", "2").joinToString("\t"),
+        )
+        val personal = readLocalWords(stored)
+
+        assertEquals("", buildString { personal.writeLocal(this) })
+    }
+
+    @Test
     fun `a number's kind is its last digit, a teen, or a year`() {
         assertEquals("2", numberKind("2"))
         assertEquals("1", numberKind("101"))
+        assertEquals("4", numberKind("٢٤"))
         assertEquals("teen", numberKind("13"))
         assertEquals("teen", numberKind("113"))
         assertEquals("year", numberKind("1990"))

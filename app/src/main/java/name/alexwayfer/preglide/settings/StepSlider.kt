@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -44,9 +42,10 @@ fun StepSliderSection(
     onPick: suspend (Int) -> Unit,
     feel: ((Int) -> Unit)? = null,
 ) {
-    // The slider follows the finger from its own value rather than wait for the store: one page alone changes each
-    // setting, and the store is read before the app's screen draws.
-    var picked by remember { mutableIntStateOf(stored.value) }
+    // Keep the thumb at the picked stop while the store saves it.
+    val slider = remember(stops) {
+        SliderState(stored.value.toFloat(), sliderSteps(stops), stops.first.toFloat()..stops.last.toFloat())
+    }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     // Android's haptic for a slider's points, from Android 14; before it, a clock's tick, as light.
@@ -55,24 +54,22 @@ fun StepSliderSection(
     } else {
         HapticFeedbackConstants.CLOCK_TICK
     }
-    val value = describe(picked)
+    val value = describe(nearestStop(stops, slider.value))
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(
-            value = picked.toFloat(),
+            state = slider,
             onValueChange = { moved ->
                 val stop = nearestStop(stops, moved)
-                if (stop != picked) {
-                    picked = stop
+                if (stop != nearestStop(stops, slider.value)) {
+                    slider.value = stop.toFloat()
                     if (feel != null) feel(stop) else view.performHapticFeedback(stopHaptic)
                     scope.launch { onPick(stop) }
                 }
             },
-            valueRange = stops.first.toFloat()..stops.last.toFloat(),
-            steps = sliderSteps(stops),
             modifier = Modifier.semantics {
                 contentDescription = title
                 stateDescription = value

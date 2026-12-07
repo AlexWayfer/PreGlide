@@ -218,12 +218,53 @@ class PredictedTest {
     }
 
     @Test
+    fun nextWordStopsCheckingSpellingsOnceEnoughPreferredWordsAreFound() {
+        val checked = mutableListOf<String>()
+        val found = likeliestWords(likely, "", 1) { word ->
+            checked += word
+            word == "Москва"
+        }
+        assertEquals(listOf(first + 2), found.map { it.first })
+        assertEquals(listOf("дела", "Москва"), checked)
+    }
+
+    @Test
+    fun nextWordFillsUnusedCapitalSlotsWithTheLikeliestOtherWords() {
+        val found = likeliestWords(likely, "", 3) { it == "Москва" }
+        assertEquals(listOf(first + 2, first + 3, first + 1), found.map { it.first })
+    }
+
+    @Test
+    fun equallyLikelyNextWordsKeepDictionaryOrder() {
+        val tied = NextTokens(prediction, FloatArray(vocabulary.size) { 0.25f })
+        assertEquals(listOf(first + 3, first + 1, first + 2, first), tied.likeliest)
+    }
+
+    @Test
     fun `the search order puts the words in the dictionary's order, whatever their ids`() {
         val words = listOf("мир", "ёлка", "дела", "Ель", "мираж")
 
         val order = searchOrderOf(Vocabulary(words))
 
         assertEquals(listOf("дела", "ёлка", "Ель", "мир", "мираж"), order.map { words[it - first] })
+    }
+
+    @Test
+    fun mergedAlwaysYoWordPoolsPlainAndYoModelTokensWhileDistinctPairsStayApart() {
+        val mergedDict = Dictionary.parse(sequenceOf("все\t50", "всё\t50", "объём\t70"))
+        val vocab = Vocabulary(listOf("объем", "объём", "все", "всё"))
+        val pred = predictionOver(mergedDict, vocab, 4) { FloatArray(0) }
+        val probs = FloatArray(vocab.size).apply {
+            this[first] = 0.20f
+            this[first + 1] = 0.05f
+            this[first + 2] = 0.40f
+            this[first + 3] = 0.10f
+        }
+        val mix = NextMix(LanguageModel(mergedDict), NextTokens(pred, probs), emptyList())
+
+        assertEquals(0.25, mix.probability("объём", 70), 1e-6)
+        assertEquals(0.10, mix.probability("всё", 50), 1e-6)
+        assertEquals(0.40, mix.probability("все", 50), 1e-6)
     }
 
     @Test

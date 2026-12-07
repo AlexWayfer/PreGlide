@@ -87,7 +87,7 @@ class EmojiActions(
         emoji.shownRecent = emoji.history.recent
         emoji.query = ""
         keyboard.page = Page.Letters
-        keyboard.shift = ShiftState.Off
+        keyboard.setShift(ShiftState.Off, "emojiSearchOpened")
     }
 
     /** Shows the panel again, the search's words dropped. */
@@ -114,14 +114,14 @@ class EmojiActions(
         when (action) {
             is KeyAction.Letter -> {
                 emoji.query = query + keyboard.typed(action.char)
-                if (keyboard.shift == ShiftState.Once) keyboard.shift = ShiftState.Off
+                if (keyboard.shift == ShiftState.Once) keyboard.setShift(ShiftState.Off, "emojiSearchLetter")
             }
             // Its long press picks another keyboard, as it does over the field.
             KeyAction.Space -> if (longPress) return false else emoji.query = "$query "
             KeyAction.Backspace -> emoji.query = query.dropLast(1)
             // Done searching: back to typing in the field.
             KeyAction.Enter -> close()
-            KeyAction.Shift -> keyboard.shift = keyboard.shift.next()
+            KeyAction.Shift -> keyboard.setShift(keyboard.shift.next(), "emojiSearchShift")
             is KeyAction.ShowPage -> keyboard.page = action.page
             // The search shows over the keys as a part of the panel: its key goes back to the panel, as ← does.
             KeyAction.Emoji -> endSearch()

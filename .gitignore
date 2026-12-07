@@ -20,6 +20,7 @@ build/
 /captures
 .externalNativeBuild
 .cxx
+hs_err_pid*.log
 local.properties
 /extra/
 /dictionary-builder/cache/

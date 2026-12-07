@@ -13,7 +13,12 @@ class NextWordsTest {
 
     @Test
     fun `next words keep the file's order and skip words the dictionary lacks`() {
-        val next = NextWords.read(StringReader("как\tдела\t50\nкак\tнету\t45\nкак\tты\t40\n\n"), dictionary)
+        val next = NextWords.read(
+            StringReader(
+                listOf("как\tдела\t50", "как\tнету\t45", "как\tты\t40", "").joinToString("\n", postfix = "\n"),
+            ),
+            dictionary,
+        )
 
         assertEquals(listOf("дела", "ты"), next.after("как"))
         assertEquals(1, next.size)

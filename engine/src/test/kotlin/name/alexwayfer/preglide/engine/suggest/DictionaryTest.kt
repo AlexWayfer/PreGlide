@@ -115,6 +115,12 @@ class DictionaryTest {
         assertEquals(21_251L, russian.frequency("колеса") + russian.frequency("колёса"))
         assertEquals("колеса", russian.spellingOf("колеса"))
         assertFalse("колеса" in russian.complete("колёса", 2))
+        assertEquals("объём", russian.spellingOf("объем"))
+        assertEquals(0L, russian.frequency("объем"))
+        assertTrue(russian.frequency("разблокировалось") > 0L)
+        for (garbage in listOf("рЬщ", "В-вы", "нееет", "обьем", "ёщё")) {
+            assertEquals(garbage, 0L, russian.frequency(garbage))
+        }
     }
 
     @Test

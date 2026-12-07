@@ -12,11 +12,17 @@ import java.util.Locale
 private val endings = Regex("""\(([^)]*)\)$""")
 
 /**
+ * Nominative "объём" is omitted from eyo's safe list because of archaic "мы объем" (from "объять"), while all its
+ * oblique forms ("объёма", "объёмы") are already there. Merging it keeps un-yo'd web text from suggesting "объем".
+ */
+private val SUPPLEMENTAL_YO = mapOf("объем" to "объём")
+
+/**
  * The words of a ё list, as eyo's "safe" dictionary writes them: a line per word stem, with its endings in
  * brackets, and a comment after "#". Keyed by the word with е for ё, lowercase, as a text that drops ё has it.
  */
 fun yoWords(lines: Sequence<String>): Map<String, String> {
-    val words = HashMap<String, String>()
+    val words = HashMap<String, String>(SUPPLEMENTAL_YO)
     for (line in lines) {
         val entry = line.substringBefore('#').trim().lowercase(Locale.ROOT)
         if ('ё' !in entry) continue
@@ -36,10 +42,10 @@ fun yoWords(lines: Sequence<String>): Map<String, String> {
 fun withYo(spelling: String, yo: Map<String, String>): String {
     val word = yo[spelling.lowercase(Locale.ROOT).replace('ё', 'е')] ?: return spelling
     return String(CharArray(spelling.length) { i ->
-        when {
-            word[i] != 'ё' -> spelling[i]
-            spelling[i].isUpperCase() -> 'Ё'
-            else -> 'ё'
+        when (word[i]) {
+            'ё' -> if (spelling[i].isUpperCase()) 'Ё' else 'ё'
+            'е' -> if (spelling[i].isUpperCase()) 'Е' else 'е'
+            else -> spelling[i]
         }
     })
 }

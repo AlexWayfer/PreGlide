@@ -82,6 +82,58 @@ class KeyTypingTest {
     }
 
     @Test
+    fun marksStillTakeAChosenWordsSpaceAfterARedundantSpaceTap() {
+        bench.type("при")
+        bench.typing.chose("Привет")
+        bench.reported()
+
+        bench.type(" ?!")
+        assertEquals("Привет?! ", field.text)
+
+        bench.press(KeyAction.Backspace)
+        assertEquals("Привет ?!", field.text)
+    }
+
+    @Test
+    fun aMarkStillTakesTheSpaceAfterPickingAGlideAlternativeAndTappingSpace() {
+        bench.type("ну ")
+        bench.glide("привет")
+        bench.typing.chose("приват")
+        bench.reported()
+
+        bench.type(" ,")
+
+        assertEquals("Ну приват, ", field.text)
+    }
+
+    @Test
+    fun aSecondExplicitSpaceAfterAChoiceKeepsTheSpacesBeforeAMark() {
+        bench.type("при")
+        bench.typing.chose("Привет")
+        bench.reported()
+
+        bench.type("  ,")
+
+        assertEquals("Привет  ,", field.text)
+    }
+
+    @Test
+    fun movingToAnotherOccurrenceAfterADroppedTapKeepsItsSpaceBeforeAMark() {
+        field.text = "Ну привет и при"
+        bench.session.start(field.inputType, field.text.length, field.text.length)
+        bench.typing.chose("привет")
+        bench.reported()
+        bench.press(KeyAction.Space)
+
+        field.text = "Ну привет "
+        field.after = "и привет "
+        bench.reported()
+        bench.type(",")
+
+        assertEquals("Ну привет ,", field.text)
+    }
+
+    @Test
     fun aPasteLeavesTheKeyboardsOwnSpaceInsideTheText() {
         bench.type("при")
         bench.typing.chose("Привет")
@@ -454,16 +506,27 @@ class KeyTypingTest {
     }
 
     @Test
-    fun aBackspaceThroughMoreThanTheCharAfterAGlideLeavesItDone() {
+    fun backspacingThroughTheNextWordBringsBackTheGlidesWordsToSwapIn() {
         bench.type("ну ")
         bench.glide("привет")
-        bench.type(" к")
+        val offered = keyboard.suggestions
+        bench.type("как")
+        assertEquals("Ну привет как", field.text)
 
-        bench.press(KeyAction.Backspace)
+        repeat("как".length) { bench.press(KeyAction.Backspace) }
+        assertEquals("Ну привет ", field.text)
+        assertNull(bench.suggestions.glides.last())
+
         bench.press(KeyAction.Backspace)
 
         assertEquals("Ну привет", field.text)
-        assertNull(bench.suggestions.glides.last())
+        assertEquals("привет", bench.suggestions.glides.last()?.word)
+        assertEquals(offered, keyboard.suggestions)
+        bench.typing.chose("приват")
+        bench.reported()
+        assertEquals("Ну приват ", field.text)
+        assertNull(bench.model.personal.learned("привет"))
+        assertEquals(1, bench.model.personal.learned("приват")?.count)
     }
 
     @Test
@@ -599,22 +662,36 @@ class KeyTypingTest {
     fun erasedWordsLeaveShiftAsTheFieldWantsIt() {
         bench.type("ну. как")
         // A swipe from backspace erased "как".
+        val before = FieldSelection(field.text, field.text.length, field.text.length)
         field.text = "Ну. "
 
-        bench.typing.afterErasingWords(capital = false)
+        bench.typing.afterErasingWords(before, field.text.length)
 
         assertEquals(ShiftState.Once, keyboard.shift)
     }
 
     @Test
-    fun erasedWordsThatBeganWithACapitalTurnShiftBackOn() {
-        bench.type("ну как")
-        // A swipe from backspace erased "Как", typed with shift.
+    fun erasingWordsThatBeganWithManualShiftRestoresIt() {
+        bench.type("ну ")
+        bench.press(KeyAction.Shift)
+        bench.type("как дела")
+        val before = FieldSelection(field.text, field.text.length, field.text.length)
         field.text = "Ну "
 
-        bench.typing.afterErasingWords(capital = true)
+        bench.typing.afterErasingWords(before, field.text.length)
 
         assertEquals(ShiftState.Once, keyboard.shift)
+    }
+
+    @Test
+    fun aSwipeErasingAnUppercaseSuggestionDoesNotRestoreShift() {
+        bench.type("это ")
+        val before = FieldSelection("Это ООО", 7, 7)
+
+        bench.typing.afterErasingWords(before, field.text.length)
+        bench.type("как")
+
+        assertEquals("Это как", field.text)
     }
 
     @Test
@@ -639,6 +716,18 @@ class KeyTypingTest {
         repeat("москва".length) { bench.press(KeyAction.Backspace) }
 
         assertEquals(ShiftState.Off, keyboard.shift)
+    }
+
+    @Test
+    fun erasingAnUppercaseSuggestionDoesNotGiveItManualShift() {
+        bench.type("это ")
+        field.text += "ООО"
+        bench.session.selectionChanged(field.text.length, field.text.length)
+
+        repeat(3) { bench.press(KeyAction.Backspace) }
+        bench.type("как")
+
+        assertEquals("Это как", field.text)
     }
 
     @Test

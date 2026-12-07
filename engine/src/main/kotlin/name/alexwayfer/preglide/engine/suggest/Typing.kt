@@ -185,7 +185,8 @@ class Typing(typed: String, private val touches: Touches) {
      */
     private fun extraCost(index: Int): Float {
         val char = chars[index]
-        val place = touches.layout.places[char] ?: return EXTRA_TAP
+        val place = if (char == '-') null else touches.layout.places[char]
+        if (place == null) return EXTRA_TAP
         val beside = listOfNotNull(chars.getOrNull(index - 1), chars.getOrNull(index + 1)).any { other ->
             other == char || touches.layout.places[other]?.let(place::isNextTo) == true
         }

@@ -4,7 +4,7 @@ internal const val EDIT_BASE = "# word edit base v1"
 
 internal fun PersonalWords.writeTables(out: Appendable, wordType: String, nextType: String, startType: String) {
     for (word in words.values) {
-        with(word) { out.append("$wordType\t$spelling\t$count\t$lastUsed\t$kept\n") }
+        with(word) { out.appendLine(listOf(wordType, spelling, count, lastUsed, kept).joinToString("\t")) }
     }
     next.write(out, nextType)
     starts.write(out, startType)
@@ -85,12 +85,12 @@ internal class WordEdits {
     fun write(out: Appendable) {
         for ((id, edit) in commands) {
             val canceled = if (edit.undone) 1 else 0
-            out.append("e\t$id\t${edit.from}\t${edit.to}\t$canceled\n")
+            out.appendLine(listOf("e", id, edit.from, edit.to, canceled).joinToString("\t"))
         }
         for ((first, use) in history) {
             val (context, word) = use
-            val prefix = if (context == null) "hs\t$first" else "h\t$first\t$context"
-            out.append("$prefix\t${word.spelling}\t${word.count}\t${word.lastUsed}\t${word.kept}\n")
+            val prefix = if (context == null) listOf("hs", first) else listOf("h", first, context)
+            out.appendLine((prefix + listOf(word.spelling, word.count, word.lastUsed, word.kept)).joinToString("\t"))
         }
     }
 

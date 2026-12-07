@@ -22,10 +22,18 @@ private const val ARRAY_CHARS = 0x500
  * and rows (see [KeyPoint]), and how tall a row is, [rowHeight] key widths, so a stray up or down weighs as far as
  * it goes.
  */
-class Glide(points: List<KeyPoint>, val rowHeight: Float = DEFAULT_ROW_HEIGHT) {
+class Glide(
+    points: List<KeyPoint>,
+    val rowHeight: Float = DEFAULT_ROW_HEIGHT,
+    internal val singleLetterBeforeSpace: Char? = null,
+    internal val earlierStart: Glide? = null,
+    val punctuationAfter: Char? = null,
+) {
     init {
         require(points.isNotEmpty()) { "A glide has a point at least" }
     }
+
+    internal val start: KeyPoint = points.first()
 
     /** The glide on a plane measured in key widths both ways. */
     internal val line = Polyline(
@@ -44,6 +52,17 @@ class Glide(points: List<KeyPoint>, val rowHeight: Float = DEFAULT_ROW_HEIGHT) {
 
     /** How far the finger went, in key widths, a row's way down weighing [rowHeight]. */
     val length: Float get() = line.length
+
+    /** Whether another path gives the recognizer the same geometry and word boundaries. */
+    fun followsSamePath(other: Glide): Boolean =
+        rowHeight == other.rowHeight && start == other.start &&
+            singleLetterBeforeSpace == other.singleLetterBeforeSpace && punctuationAfter == other.punctuationAfter &&
+            course.hasSamePointsAs(other.course) && shape.hasSamePointsAs(other.shape) && sameEarlierStart(other)
+
+    private fun sameEarlierStart(other: Glide): Boolean {
+        val earlier = earlierStart ?: return other.earlierStart == null
+        return other.earlierStart?.let(earlier::followsSamePath) == true
+    }
 }
 
 /** Where [layout]'s keys lie on the plane of [glide], by the char each types. */

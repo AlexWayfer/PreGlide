@@ -178,13 +178,13 @@ private fun switchesHint(@StringRes on: List<Int>): String =
     switchesHint(on.map { stringResource(it) }, stringResource(R.string.input_hint_all_off))
 
 /**
- * Whether a glide types a word, and, only then, whether a backspace right after it erases the word whole, one
- * through the space or mark after it brings its words back, and what the strip offers right after it; the last two
- * grayed out without the [strip], which would show those words.
+ * Whether glide typing is on, and how it handles separators, backspace, and the suggestion strip.
  */
 @Composable
 private fun ColumnScope.GlideEntries(settings: GlideSettings, strip: Boolean) {
     val typing by settings.typing.collectAsStateWithLifecycle()
+    val throughSpace by settings.throughSpace.collectAsStateWithLifecycle()
+    val dimPrevious by settings.dimPreviousWords.collectAsStateWithLifecycle()
     val erasesWord by settings.erasesWord.collectAsStateWithLifecycle()
     val bringsBackWords by settings.bringsBackWords.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -195,9 +195,23 @@ private fun ColumnScope.GlideEntries(settings: GlideSettings, strip: Boolean) {
         checked = typing,
         onChange = { scope.launch { settings.setTyping(it) } },
     )
-    // Only glides have a word to erase whole, words to bring back, or a strip right after them.
     AnimatedVisibility(typing) {
         Column {
+            SwitchEntry(
+                R.drawable.ic_swipe,
+                stringResource(R.string.settings_glide_through_space),
+                stringResource(R.string.settings_glide_through_space_hint),
+                checked = throughSpace,
+                onChange = { scope.launch { settings.setThroughSpace(it) } },
+            )
+            SwitchEntry(
+                R.drawable.ic_swipe,
+                stringResource(R.string.settings_glide_dim_previous_words),
+                stringResource(R.string.settings_glide_dim_previous_words_hint),
+                checked = dimPrevious,
+                enabled = throughSpace && strip,
+                onChange = { scope.launch { settings.setDimPreviousWords(it) } },
+            )
             SwitchEntry(
                 R.drawable.ic_key_backspace,
                 stringResource(R.string.settings_glide_erases_word),

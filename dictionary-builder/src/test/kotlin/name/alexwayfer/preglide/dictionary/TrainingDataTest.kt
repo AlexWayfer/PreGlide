@@ -38,7 +38,7 @@ class TrainingDataTest {
     @Test
     fun `the sources list names each file with its share`() {
         assertEquals(
-            "web.bin\t0.5000\nsubtitles.bin\t0.5000\n",
+            listOf("web.bin\t0.5000", "subtitles.bin\t0.5000").joinToString("\n", postfix = "\n"),
             sourcesText(listOf(TokenSource("web.bin", 0.5), TokenSource("subtitles.bin", 0.5))),
         )
     }

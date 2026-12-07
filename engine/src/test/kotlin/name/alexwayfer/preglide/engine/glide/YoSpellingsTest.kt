@@ -31,4 +31,19 @@ class YoSpellingsTest {
         assertSame(vas, splitByUses(listOf(vas, vse, vsyo)).first())
         assertEquals(listOf(unusedVse, unused), splitByUses(listOf(unusedVse, unused)))
     }
+
+    @Test
+    fun weakUnusedYoTwinStepsAsideForDistinctStripCandidatesWhileUsedTwinStays() {
+        val chyort = GlidedWord("чёрт", frequency = 210_675, context = null, uses = 1, cost = 4.87f)
+        val schyot = GlidedWord("счёт", frequency = 214_521, context = null, uses = 6, cost = 5.84f)
+        val chert = GlidedWord("черт", frequency = 110_357, context = null, uses = 0, cost = 4.87f)
+        val chat = GlidedWord("чат", frequency = 15_684, context = null, uses = 31, cost = 5.06f)
+
+        val ranked = splitByUses(listOf(chyort, schyot, chert, chat)).rankGlideWords()
+
+        assertEquals(listOf("чёрт", "счёт", "чат"), ranked.take(3).map { it.word })
+
+        val usedTwin = splitByUses(listOf(vse, vsyo, vas)).rankGlideWords()
+        assertEquals(listOf("всё", "все", "вас"), usedTwin.take(3).map { it.word })
+    }
 }

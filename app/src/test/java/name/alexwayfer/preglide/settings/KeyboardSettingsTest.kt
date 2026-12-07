@@ -133,15 +133,19 @@ class KeyboardSettingsTest {
 
         withSettings(file) { settings ->
             assertTrue(settings.glide.typing.value)
+            assertTrue(settings.glide.throughSpace.value)
             assertTrue(settings.glide.erasesWord.value)
             assertTrue(settings.glide.bringsBackWords.value)
             settings.glide.setTyping(false)
+            settings.glide.setThroughSpace(glide = false)
             settings.glide.setErasesWord(false)
             settings.glide.setBringsBackWords(false)
             assertEquals(false, settings.glide.typing.first { !it })
+            assertEquals(false, settings.glide.throughSpace.first { !it })
             assertEquals(false, settings.glide.erasesWord.first { !it })
             assertEquals(false, settings.glide.bringsBackWords.first { !it })
         }
+        withSettings(file) { settings -> assertEquals(false, settings.glide.throughSpace.first { !it }) }
     }
 
     @Test
@@ -156,6 +160,18 @@ class KeyboardSettingsTest {
         withSettings(file) { settings ->
             assertEquals(GlideStrip.NextWords, settings.glide.strip.first { it == GlideStrip.NextWords })
         }
+    }
+
+    @Test
+    fun previousGlideWordsAreDimmedByDefaultAndCanBeTurnedOff() {
+        val file = File(folder.root, "settings.preferences_pb")
+
+        withSettings(file) { settings ->
+            assertTrue(settings.glide.dimPreviousWords.value)
+            settings.glide.setDimPreviousWords(dim = false)
+            assertEquals(false, settings.glide.dimPreviousWords.first { !it })
+        }
+        withSettings(file) { settings -> assertEquals(false, settings.glide.dimPreviousWords.first { !it }) }
     }
 
     @Test
